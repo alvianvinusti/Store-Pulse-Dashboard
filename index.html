@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store Pulse Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; font-family: Segoe UI, Arial, sans-serif; }
+  body { display: flex; min-height: 100vh; background: #f4f6fa; color: #1a2a44; }
+  aside { width: 240px; background: #0f2a5c; color: #fff; padding: 20px 14px; }
+  aside h1 { font-size: 22px; }
+  aside small { opacity: .7; }
+  aside input { width: 100%; margin: 16px 0; padding: 9px; border: 0; border-radius: 8px; }
+  aside a { display: block; padding: 10px 12px; margin-bottom: 4px; color: #fff;
+            text-decoration: none; border-radius: 8px; }
+  aside a:hover, aside a.active { background: #1e4a9a; }
+  main { flex: 1; padding: 28px; }
+  .hero { background: linear-gradient(135deg, #0f2a5c, #1e4a9a); color: #fff;
+          padding: 24px; border-radius: 16px; margin-bottom: 22px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .card { background: #fff; padding: 18px; border-radius: 12px; border: 1px solid #e3e8f0;
+          text-decoration: none; color: inherit; display: block; }
+  .card:hover { border-color: #1e4a9a; }
+  .card b { display: block; margin-bottom: 4px; }
+  .card span { font-size: 13px; color: #667; }
+  .kpi { font-size: 28px; font-weight: 700; margin-top: 6px; }
+  .page { display: none; }
+  .page.show { display: block; }
+</style>
+</head>
+<body>
+
+<aside>
+  <h1>Store Pulse</h1>
+  <small>Dashboard Toko</small>
+  <input id="cari" placeholder="Cari menu...">
+  <nav id="menu">
+    <a href="#/home">🏠 Beranda</a>
+    <a href="#/performance">📊 Store Performance</a>
+    <a href="#/inventory">📦 Inventory Store</a>
+  </nav>
+</aside>
+
+<main>
+  <!-- BERANDA -->
+  <section class="page" id="home">
+    <div class="hero">
+      <h2>Halo, Alvian 👋</h2>
+      <p>Semua menu monitoring toko ada di satu tempat.</p>
+    </div>
+    <div class="grid" id="kartu">
+      <a class="card" href="#/performance"><b>📊 Store Performance</b><span>Sales, UPT, basket size, ATV</span></a>
+      <a class="card" href="#/inventory"><b>📦 Inventory Store</b><span>Stok, display vs warehouse</span></a>
+    </div>
+  </section>
+
+  <!-- STORE PERFORMANCE -->
+  <section class="page" id="performance">
+    <h2>Store Performance</h2><br>
+    <div class="grid">
+      <div class="card"><span>Total Sales</span><div class="kpi">Rp 0</div></div>
+      <div class="card"><span>Transaksi</span><div class="kpi">0</div></div>
+      <div class="card"><span>Basket Size</span><div class="kpi">0</div></div>
+      <div class="card"><span>UPT</span><div class="kpi">0</div></div>
+    </div>
+  </section>
+
+  <!-- INVENTORY -->
+  <section class="page" id="inventory">
+    <h2>Inventory Store</h2><br>
+    <div class="grid">
+      <div class="card"><span>Total Stock</span><div class="kpi">0</div></div>
+      <div class="card"><span>Sudah Didisplay</span><div class="kpi">0</div></div>
+      <div class="card"><span>Belum Didisplay</span><div class="kpi">0</div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+  // Pindah halaman berdasarkan alamat (#/home, #/performance, #/inventory)
+  function tampil() {
+    const id = (location.hash.replace('#/', '')) || 'home';
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('show', p.id === id));
+    document.querySelectorAll('#menu a').forEach(a =>
+      a.classList.toggle('active', a.getAttribute('href') === '#/' + id));
+  }
+  window.addEventListener('hashchange', tampil);
+  tampil();
+
+  // Cari menu
+  document.getElementById('cari').addEventListener('input', e => {
+    const q = e.target.value.toLowerCase();
+    document.querySelectorAll('#menu a, #kartu .card').forEach(el => {
+      el.style.display = el.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+  });
+</script>
+</body>
+</html>

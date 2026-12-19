@@ -4,28 +4,38 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Store Pulse Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; font-family: Segoe UI, Arial, sans-serif; }
   body { display: flex; min-height: 100vh; background: #f4f6fa; color: #1a2a44; }
-  aside { width: 240px; background: #0f2a5c; color: #fff; padding: 20px 14px; }
+  aside { width: 240px; background: #0f2a5c; color: #fff; padding: 20px 14px; flex-shrink: 0; }
   aside h1 { font-size: 22px; }
   aside small { opacity: .7; }
   aside input { width: 100%; margin: 16px 0; padding: 9px; border: 0; border-radius: 8px; }
-  aside a { display: block; padding: 10px 12px; margin-bottom: 4px; color: #fff;
-            text-decoration: none; border-radius: 8px; }
+  aside a { display: block; padding: 10px 12px; margin-bottom: 4px; color: #fff; text-decoration: none; border-radius: 8px; }
   aside a:hover, aside a.active { background: #1e4a9a; }
-  main { flex: 1; padding: 28px; }
-  .hero { background: linear-gradient(135deg, #0f2a5c, #1e4a9a); color: #fff;
-          padding: 24px; border-radius: 16px; margin-bottom: 22px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
-  .card { background: #fff; padding: 18px; border-radius: 12px; border: 1px solid #e3e8f0;
-          text-decoration: none; color: inherit; display: block; }
-  .card:hover { border-color: #1e4a9a; }
+  main { flex: 1; padding: 28px; min-width: 0; }
+  h3 { margin: 28px 0 10px; }
+  .hero { background: linear-gradient(135deg, #0f2a5c, #1e4a9a); color: #fff; padding: 24px; border-radius: 16px; margin-bottom: 22px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+  .card { background: #fff; padding: 18px; border-radius: 12px; border: 1px solid #e3e8f0; text-decoration: none; color: inherit; display: block; }
+  a.card:hover { border-color: #1e4a9a; }
   .card b { display: block; margin-bottom: 4px; }
   .card span { font-size: 13px; color: #667; }
-  .kpi { font-size: 28px; font-weight: 700; margin-top: 6px; }
+  .kpi { font-size: 24px; font-weight: 700; margin-top: 6px; }
   .page { display: none; }
   .page.show { display: block; }
+  .filter { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 14px 0 18px; }
+  .filter input, .filter button { padding: 8px 10px; border: 1px solid #cdd5e2; border-radius: 8px; background: #fff; }
+  .filter button { cursor: pointer; }
+  .filter button:hover { background: #e8eefb; }
+  .note { color: #667; font-size: 13px; }
+  .box { background: #fff; border: 1px solid #e3e8f0; border-radius: 12px; padding: 14px; height: 300px; margin-bottom: 12px; position: relative; }
+  .tbl { overflow-x: auto; margin-bottom: 12px; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e3e8f0; font-size: 14px; }
+  th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid #eef1f6; white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { background: #0f2a5c; color: #fff; }
 </style>
 </head>
 <body>
@@ -36,8 +46,8 @@
   <input id="cari" placeholder="Cari menu...">
   <nav id="menu">
     <a href="#/home">🏠 Beranda</a>
-    <a href="#/performance">📊 Store Performance</a>
-    <a href="#/inventory">📦 Inventory Store</a>
+    <a href="#/performance">📊 Sales Performance</a>
+    <a href="#/inventory">📦 Stock Inventory</a>
   </nav>
 </aside>
 
@@ -49,51 +59,27 @@
       <p>Semua menu monitoring toko ada di satu tempat.</p>
     </div>
     <div class="grid" id="kartu">
-      <a class="card" href="#/performance"><b>📊 Store Performance</b><span>Sales, UPT, basket size, ATV</span></a>
-      <a class="card" href="#/inventory"><b>📦 Inventory Store</b><span>Stok, display vs warehouse</span></a>
+      <a class="card" href="#/performance"><b>📊 Sales Performance</b><span>Sales, UPT, BS, traffic, per minggu &amp; per hari</span></a>
+      <a class="card" href="#/inventory"><b>📦 Stock Inventory</b><span>Stock available &amp; per MC Level 3</span></a>
     </div>
   </section>
 
-  <!-- STORE PERFORMANCE -->
+  <!-- SALES PERFORMANCE -->
   <section class="page" id="performance">
-    <h2>Store Performance</h2><br>
-    <div class="grid">
-      <div class="card"><span>Total Sales</span><div class="kpi">Rp 0</div></div>
-      <div class="card"><span>Transaksi</span><div class="kpi">0</div></div>
-      <div class="card"><span>Basket Size</span><div class="kpi">0</div></div>
-      <div class="card"><span>UPT</span><div class="kpi">0</div></div>
+    <h2>Sales Performance</h2>
+    <div class="filter">
+      <label>Dari <input type="date" id="tgl-dari"></label>
+      <label>Sampai <input type="date" id="tgl-sampai"></label>
+      <button id="btn-7">7 hari terakhir</button>
+      <button id="btn-bulan">Bulan data terakhir</button>
+      <button id="btn-semua">Semua data</button>
     </div>
-  </section>
+    <p class="note" id="info"></p><br>
+    <div class="grid" id="kpi"></div>
 
-  <!-- INVENTORY -->
-  <section class="page" id="inventory">
-    <h2>Inventory Store</h2><br>
-    <div class="grid">
-      <div class="card"><span>Total Stock</span><div class="kpi">0</div></div>
-      <div class="card"><span>Sudah Didisplay</span><div class="kpi">0</div></div>
-      <div class="card"><span>Belum Didisplay</span><div class="kpi">0</div></div>
-    </div>
-  </section>
-</main>
+    <h3>Rekap Per Minggu</h3>
+    <p class="note">Week 1 = tgl 1-7, Week 2 = tgl 8-14, Week 3 = tgl 15-21, Week 4 = tgl 22-akhir bulan. Jika rentang tanggal lebih dari 1 bulan, week yang sama digabung.</p>
+    <div class="tbl"><table id="tbl-minggu"></table></div>
 
-<script> 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSv6n5feldbOmk_CICmjlNq5GKKpu5-5fcRPnsR8k9e2_XgxHciip6uiM6StqzqO34VokE-_CMPd7Yg/pubhtml?gid=2025011621&single=true' 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSv6n5feldbOmk_CICmjlNq5GKKpu5-5fcRPnsR8k9e2_XgxHciip6uiM6StqzqO34VokE-_CMPd7Yg/pub?gid=668031120&single=true&output=csv'
-  // Pindah halaman berdasarkan alamat (#/home, #/performance, #/inventory)
-  function tampil() {
-    const id = (location.hash.replace('#/', '')) || 'home';
-    document.querySelectorAll('.page').forEach(p => p.classList.toggle('show', p.id === id));
-    document.querySelectorAll('#menu a').forEach(a =>
-      a.classList.toggle('active', a.getAttribute('href') === '#/' + id));
-  }
-  window.addEventListener('hashchange', tampil);
-  tampil();
-
-  // Cari menu
-  document.getElementById('cari').addEventListener('input', e => {
-    const q = e.target.value.toLowerCase();
-    document.querySelectorAll('#menu a, #kartu .card').forEach(el => {
-      el.style.display = el.textContent.toLowerCase().includes(q) ? '' : 'none';
-    });
-  });
-</script>
-</body>
-</html>
+    <h3>Rekap Per Hari</h3>
+    <div class="box"><canvas id="ch-hari"></canvas></div>

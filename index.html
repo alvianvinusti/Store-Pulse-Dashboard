@@ -6,37 +6,47 @@
 <title>Store Pulse Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
+  :root {
+    --hijau-tua: #064e3b;
+    --hijau: #059669;
+    --teal: #0d9488;
+    --hijau-muda: #ecfdf5;
+    --garis: #d1fae5;
+    --teks: #12332c;
+  }
   * { box-sizing: border-box; margin: 0; font-family: Segoe UI, Arial, sans-serif; }
-  body { display: flex; min-height: 100vh; background: #f4f6fa; color: #1a2a44; }
-  aside { width: 240px; background: #0f2a5c; color: #fff; padding: 20px 14px; flex-shrink: 0; }
+  body { display: flex; min-height: 100vh; background: #ffffff; color: var(--teks); }
+  aside { width: 240px; background: linear-gradient(180deg, #064e3b, #047857); color: #fff; padding: 20px 14px; flex-shrink: 0; }
   aside h1 { font-size: 22px; }
-  aside small { opacity: .7; }
+  aside small { opacity: .75; }
   aside input { width: 100%; margin: 16px 0; padding: 9px; border: 0; border-radius: 8px; }
   aside a { display: block; padding: 10px 12px; margin-bottom: 4px; color: #fff; text-decoration: none; border-radius: 8px; }
-  aside a:hover, aside a.active { background: #1e4a9a; }
+  aside a:hover, aside a.active { background: rgba(255,255,255,.18); }
   main { flex: 1; padding: 28px; min-width: 0; }
-  h3 { margin: 28px 0 10px; }
-  .hero { background: linear-gradient(135deg, #0f2a5c, #1e4a9a); color: #fff; padding: 24px; border-radius: 16px; margin-bottom: 22px; }
+  h2 { color: var(--hijau-tua); }
+  h3 { margin: 28px 0 10px; color: var(--hijau-tua); }
+  .hero { background: linear-gradient(135deg, #047857, #0d9488); color: #fff; padding: 24px; border-radius: 16px; margin-bottom: 22px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
-  .card { background: #fff; padding: 18px; border-radius: 12px; border: 1px solid #e3e8f0; text-decoration: none; color: inherit; display: block; }
-  a.card:hover { border-color: #1e4a9a; }
+  .card { background: #fff; padding: 18px; border-radius: 12px; border: 1px solid var(--garis); box-shadow: 0 1px 4px rgba(6,78,59,.08); text-decoration: none; color: inherit; display: block; }
+  a.card:hover { border-color: var(--hijau); background: var(--hijau-muda); }
   .card b { display: block; margin-bottom: 4px; }
-  .card span { font-size: 13px; color: #667; }
-  .kpi { font-size: 24px; font-weight: 700; margin-top: 6px; }
+  .card span { font-size: 13px; color: #5b7a73; }
+  .kpi { font-size: 24px; font-weight: 700; margin-top: 6px; color: var(--hijau-tua); }
   .page { display: none; }
   .page.show { display: block; }
   .filter { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 14px 0 18px; }
-  .filter input, .filter button { padding: 8px 10px; border: 1px solid #cdd5e2; border-radius: 8px; background: #fff; }
+  .filter input, .filter button { padding: 8px 10px; border: 1px solid #b7e4d0; border-radius: 8px; background: #fff; }
   .filter button { cursor: pointer; }
-  .filter button:hover { background: #e8eefb; }
-  .note { color: #667; font-size: 13px; }
+  .filter button:hover { background: var(--hijau-muda); border-color: var(--hijau); }
+  .note { color: #5b7a73; font-size: 13px; }
   .err { color: #c0392b; font-weight: 600; }
-  .box { background: #fff; border: 1px solid #e3e8f0; border-radius: 12px; padding: 14px; height: 300px; margin-bottom: 12px; position: relative; }
+  .box { background: #fff; border: 1px solid var(--garis); border-radius: 12px; padding: 14px; height: 300px; margin-bottom: 12px; position: relative; box-shadow: 0 1px 4px rgba(6,78,59,.08); }
   .tbl { overflow-x: auto; margin-bottom: 12px; }
-  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e3e8f0; font-size: 14px; }
-  th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid #eef1f6; white-space: nowrap; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--garis); font-size: 14px; }
+  th, td { padding: 9px 12px; text-align: right; border-bottom: 1px solid #e8f5ef; white-space: nowrap; }
   th:first-child, td:first-child { text-align: left; }
-  th { background: #0f2a5c; color: #fff; }
+  th { background: var(--hijau); color: #fff; }
+  tr:hover td { background: var(--hijau-muda); }
 </style>
 </head>
 <body>
@@ -56,7 +66,7 @@
   <!-- BERANDA -->
   <section class="page" id="home">
     <div class="hero">
-      <h2>Halo, Ndan Alvian! 👋</h2>
+      <h2 style="color:#fff">Halo, Ndan Alvian! 👋</h2>
       <p>Semua menu monitoring toko ada di satu tempat.</p>
     </div>
     <div class="grid" id="kartu">
@@ -167,7 +177,7 @@
     if (chart[id]) chart[id].destroy();
     chart[id] = new Chart($(id), {
       type: tipe,
-      data: { labels, datasets: [{ label, data, backgroundColor: '#1e4a9a', borderColor: '#1e4a9a' }] },
+      data: { labels, datasets: [{ label, data, backgroundColor: '#059669', borderColor: '#059669' }] },
       options: { responsive: true, maintainAspectRatio: false }
     });
   }

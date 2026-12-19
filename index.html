@@ -30,6 +30,7 @@
   .filter button { cursor: pointer; }
   .filter button:hover { background: #e8eefb; }
   .note { color: #667; font-size: 13px; }
+  .err { color: #c0392b; font-weight: 600; }
   .box { background: #fff; border: 1px solid #e3e8f0; border-radius: 12px; padding: 14px; height: 300px; margin-bottom: 12px; position: relative; }
   .tbl { overflow-x: auto; margin-bottom: 12px; }
   table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e3e8f0; font-size: 14px; }
@@ -74,7 +75,7 @@
       <button id="btn-bulan">Bulan data terakhir</button>
       <button id="btn-semua">Semua data</button>
     </div>
-    <p class="note" id="info"></p><br>
+    <p class="note" id="info">Memuat data...</p><br>
     <div class="grid" id="kpi"></div>
 
     <h3>Rekap Per Minggu</h3>
@@ -83,3 +84,220 @@
 
     <h3>Rekap Per Hari</h3>
     <div class="box"><canvas id="ch-hari"></canvas></div>
+    <p class="note">Berdasarkan hari dalam seminggu:</p>
+    <div class="tbl"><table id="tbl-weekday"></table></div>
+    <p class="note">Berdasarkan tanggal:</p>
+    <div class="tbl"><table id="tbl-hari"></table></div>
+  </section>
+
+  <!-- STOCK INVENTORY -->
+  <section class="page" id="inventory">
+    <h2>Stock Inventory</h2>
+    <p class="note" id="inv-info">Memuat data...</p><br>
+    <div class="grid" id="kpi-inv"></div>
+    <h3>Total Stock Per MC Level 3</h3>
+    <div class="box"><canvas id="ch-inv"></canvas></div>
+    <div class="tbl"><table id="tbl-inv"></table></div>
+  </section>
+</main>
+
+<script>
+  // ========== SUMBER DATA (LINK PUBLISH CSV DARI GOOGLE SHEETS) ==========
+  const SUMBER = {
+    harian:    'https://docs.google.com/spreadsheets/d/e/2PACX-1vSv6n5feldbOmk_CICmjlNq5GKKpu5-5fcRPnsR8k9e2_XgxHciip6uiM6StqzqO34VokE-_CMPd7Yg/pub?gid=668031120&single=true&output=csv',
+    inventory: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSv6n5feldbOmk_CICmjlNq5GKKpu5-5fcRPnsR8k9e2_XgxHciip6uiM6StqzqO34VokE-_CMPd7Yg/pub?gid=2025011621&single=true&output=csv'
+  };
+
+  // ========== ALAT BANTU ==========
+  const $ = id => document.getElementById(id);
+  const pad = n => String(n).padStart(2, '0');
+  const rp  = n => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+  const ang = n => Math.round(n).toLocaleString('id-ID');
+  const pct = n => (n * 100).toFixed(1) + '%';
+  const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+  function num(v) {   // baca angka: "15250000", "15.250.000", "15,250,000", "Rp 15.250.000"
+    let s = String(v || '').replace(/[^0-9.,\-]/g, '');
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
+    else if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s)) s = s.replace(/,/g, '');
+    else s = s.replace(',', '.');
+    const x = parseFloat(s);
+    return isNaN(x) ? 0 : x;
+  }
+
+  function tgl(s) {   // jadikan format YYYY-MM-DD
+    s = String(s || '').trim();
+    let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return m[1] + '-' + pad(m[2]) + '-' + pad(m[3]);
+    m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);   // dd/mm/yyyy
+    if (m) return m[3] + '-' + pad(m[2]) + '-' + pad(m[1]);
+    return '';
+  }
+
+  function pecah(baris, sep) {   // pecah satu baris CSV, aman untuk nilai bertanda kutip
+    const out = []; let cur = '', kutip = false;
+    for (const c of baris) {
+      if (c === '"') kutip = !kutip;
+      else if (c === sep && !kutip) { out.push(cur); cur = ''; }
+      else cur += c;
+    }
+    out.push(cur);
+    return out;
+  }
+
+  async function csv(path) {
+    const r = await fetch(path + (path.includes('?') ? '&' : '?') + 'v=' + Date.now());
+    if (!r.ok) throw new Error('Status ' + r.status);
+    const t = (await r.text()).replace(/^\uFEFF/, '').trim();
+    if (t.startsWith('<')) throw new Error('Link bukan format CSV');
+    const b = t.split(/\r?\n/);
+    const sep = b[0].includes(';') ? ';' : ',';
+    const h = pecah(b[0], sep).map(x => x.trim().toLowerCase());
+    return b.slice(1).filter(x => x.trim()).map(row => {
+      const v = pecah(row, sep), o = {};
+      h.forEach((k, i) => o[k] = (v[i] || '').trim());
+      return o;
+    });
+  }
+
+  const chart = {};
+  function gambar(id, tipe, label, labels, data) {
+    if (typeof Chart === 'undefined') return;   // jika library grafik gagal dimuat, tabel tetap tampil
+    if (chart[id]) chart[id].destroy();
+    chart[id] = new Chart($(id), {
+      type: tipe,
+      data: { labels, datasets: [{ label, data, backgroundColor: '#1e4a9a', borderColor: '#1e4a9a' }] },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+  }
+
+  // ========== HITUNG METRIK ==========
+  function total(rows) {
+    const t = { sales: 0, trx: 0, qty: 0, traffic: 0, eac: 0 };
+    rows.forEach(d => { t.sales += d.sales; t.trx += d.trx; t.qty += d.qty; t.traffic += d.traffic; t.eac += d.eac; });
+    return t;
+  }
+  function metrik(t) {
+    return {
+      sales: t.sales, trx: t.trx, qty: t.qty, traffic: t.traffic,
+      upt: t.trx ? t.qty / t.trx : 0,       // UPT = qty / transaksi
+      bs:  t.trx ? t.sales / t.trx : 0,     // BS = sales / transaksi
+      eac: t.trx ? t.eac / t.trx : 0        // Kontribusi EAC = transaksi member / transaksi
+    };
+  }
+  const KOLOM = ['Sales', 'Transaksi', 'UPT', 'BS', 'Traffic', 'Qty', 'Kontribusi EAC'];
+  function baris(label, t) {
+    const m = metrik(t);
+    return `<tr><td>${label}</td><td>${rp(m.sales)}</td><td>${ang(m.trx)}</td><td>${m.upt.toFixed(2)}</td><td>${rp(m.bs)}</td><td>${ang(m.traffic)}</td><td>${ang(m.qty)}</td><td>${ADA_EAC ? pct(m.eac) : '-'}</td></tr>`;
+  }
+  function tabel(id, judul, rows) {
+    $(id).innerHTML = `<tr><th>${judul}</th>${KOLOM.map(k => `<th>${k}</th>`).join('')}</tr>` + rows.join('');
+  }
+
+  // ========== DATA ==========
+  let HARIAN = [], INV = [], MIN = '', MAX = '', siap = false, ADA_EAC = false;
+  const ERR = { harian: '', inventory: '' };
+
+  function renderPerforma() {
+    const dari = $('tgl-dari').value || '0000-00-00', sampai = $('tgl-sampai').value || '9999-99-99';
+    const H = HARIAN.filter(d => d.date >= dari && d.date <= sampai);
+
+    if (ERR.harian) $('info').innerHTML = `<span class="err">Data HARIAN gagal dimuat (${ERR.harian}). Cek link publish CSV di index.html.</span>`;
+    else $('info').textContent = H.length ? `${H.length} hari data (${H[0].date} s/d ${H[H.length - 1].date})`
+                                          : 'Tidak ada data pada rentang tanggal ini';
+
+    // KPI
+    const m = metrik(total(H));
+    const kpi = [
+      ['Total Sales', rp(m.sales)], ['Transaksi', ang(m.trx)], ['UPT', m.upt.toFixed(2)],
+      ['BS (Basket Size)', rp(m.bs)], ['Traffic', ang(m.traffic)], ['Qty', ang(m.qty)],
+      ['Kontribusi EAC', ADA_EAC ? pct(m.eac) : '-']
+    ];
+    $('kpi').innerHTML = kpi.map(([n, v]) => `<div class="card"><span>${n}</span><div class="kpi">${v}</div></div>`).join('');
+
+    // Per minggu
+    const mg = { 1: [], 2: [], 3: [], 4: [] };
+    H.forEach(d => mg[Math.min(4, Math.ceil(+d.date.slice(8, 10) / 7))].push(d));
+    tabel('tbl-minggu', 'Minggu', [1, 2, 3, 4].map(w => baris('Week ' + w, total(mg[w]))));
+
+    // Per hari dalam seminggu
+    const urutHari = [1, 2, 3, 4, 5, 6, 0], hr = {};
+    urutHari.forEach(i => hr[i] = []);
+    H.forEach(d => hr[new Date(d.date + 'T00:00:00').getDay()].push(d));
+    tabel('tbl-weekday', 'Hari', urutHari.map(i => baris(NAMA_HARI[i], total(hr[i]))));
+
+    // Per tanggal
+    tabel('tbl-hari', 'Tanggal', H.slice().reverse().map(d => baris(d.date, total([d]))));
+    gambar('ch-hari', 'line', 'Sales harian', H.map(d => d.date), H.map(d => d.sales));
+  }
+
+  function renderInventory() {
+    const tot = INV.reduce((t, d) => t + d.avail, 0);
+    const urut = INV.slice().sort((a, b) => b.avail - a.avail);
+    const adaTgl = INV.find(d => d.date);
+
+    if (ERR.inventory) $('inv-info').innerHTML = `<span class="err">Data INVENTORY gagal dimuat (${ERR.inventory}). Cek link publish CSV di index.html.</span>`;
+    else $('inv-info').textContent = INV.length ? (adaTgl ? 'Stok per ' + adaTgl.date : '') : 'Data inventory belum tersedia';
+
+    $('kpi-inv').innerHTML = `<div class="card"><span>Total Stock Available</span><div class="kpi">${ang(tot)}</div></div>`;
+    $('tbl-inv').innerHTML = '<tr><th>MC Level 3</th><th>Available Qty</th><th>Kontribusi</th></tr>' +
+      urut.map(d => `<tr><td>${d.mc}</td><td>${ang(d.avail)}</td><td>${pct(tot ? d.avail / tot : 0)}</td></tr>`).join('') +
+      `<tr><th>Total</th><th>${ang(tot)}</th><th>100%</th></tr>`;
+    gambar('ch-inv', 'bar', 'Available Qty', urut.map(d => d.mc), urut.map(d => d.avail));
+  }
+
+  // ========== NAVIGASI ==========
+  function tampil() {
+    const id = location.hash.replace('#/', '') || 'home';
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('show', p.id === id));
+    document.querySelectorAll('#menu a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#/' + id));
+    if (siap && id === 'performance') renderPerforma();
+    if (siap && id === 'inventory') renderInventory();
+  }
+  window.addEventListener('hashchange', tampil);
+
+  $('cari').addEventListener('input', e => {
+    const q = e.target.value.toLowerCase();
+    document.querySelectorAll('#menu a, #kartu .card').forEach(el => {
+      el.style.display = el.textContent.toLowerCase().includes(q) ? '' : 'none';
+    });
+  });
+
+  // ========== FILTER TANGGAL ==========
+  function rentang(a, b) { $('tgl-dari').value = a || ''; $('tgl-sampai').value = b || ''; renderPerforma(); }
+  $('tgl-dari').onchange = renderPerforma;
+  $('tgl-sampai').onchange = renderPerforma;
+  $('btn-semua').onclick = () => rentang(MIN, MAX);
+  $('btn-bulan').onclick = () => MAX && rentang(MAX.slice(0, 8) + '01', MAX);
+  $('btn-7').onclick = () => {
+    if (!MAX) return;
+    const d = new Date(MAX + 'T00:00:00'); d.setDate(d.getDate() - 6);
+    rentang(iso(d), MAX);
+  };
+
+  // ========== MULAI ==========
+  tampil();   // tampilkan halaman dulu, data menyusul
+
+  (async function () {
+    const [h, i] = await Promise.all([
+      csv(SUMBER.harian).catch(e => { ERR.harian = e.message; console.error('HARIAN', e); return []; }),
+      csv(SUMBER.inventory).catch(e => { ERR.inventory = e.message; console.error('INVENTORY', e); return []; })
+    ]);
+    try {
+      ADA_EAC = h.length > 0 && ('member_trx' in h[0]);
+      HARIAN = h.map(r => ({ date: tgl(r.date), sales: num(r.sales), trx: num(r.transactions), qty: num(r.qty),
+                             traffic: num(r.traffic), eac: num(r.member_trx) }))
+                .filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date));
+      INV = i.map(r => ({ mc: r.mc_lv3, avail: num(r.available_qty), date: tgl(r.date) })).filter(d => d.mc);
+      if (HARIAN.length) {
+        MIN = HARIAN[0].date; MAX = HARIAN[HARIAN.length - 1].date;
+        $('tgl-dari').value = MIN; $('tgl-sampai').value = MAX;
+      }
+    } catch (e) { console.error(e); }
+    siap = true;
+    tampil();
+  })();
+</script>
+</body>
+</html>

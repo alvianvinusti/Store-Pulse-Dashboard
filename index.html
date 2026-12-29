@@ -1,183 +1,29 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Store Pulse Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <style>
-*{box-sizing:border-box}
-body{margin:0;display:flex;min-height:100vh;font-family:system-ui,sans-serif;background:#fff;color:#12261f}
-nav{width:210px;flex:none;background:#064e3b;padding:20px 12px}
-nav h3{color:#fff;margin:0 8px 20px}
-nav a{display:block;color:#d1fae5;text-decoration:none;padding:10px 12px;border-radius:10px;margin-bottom:4px}
-nav a.aktif{background:#059669;color:#fff}
-main{flex:1;min-width:0;padding:24px}
-h1,h2{color:#064e3b}
-input,button{font:inherit;padding:8px 12px;border:1px solid #a7d8ca;border-radius:10px;background:#fff;color:inherit;margin:0 4px 6px 0}
-.kartu{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:16px 0}
-.kartu div{border:1px solid #a7d8ca;border-top:4px solid #059669;border-radius:12px;padding:14px}
-.kartu b{display:block;font-size:1.4em;color:#047857;margin-top:4px}
-.tabel{overflow-x:auto}
-table{border-collapse:collapse;width:100%}
-th{background:#ecfdf5;color:#064e3b}
-th,td{border-bottom:1px solid #d5ebe5;padding:8px 10px;text-align:right;white-space:nowrap}
-th:first-child,td:first-child{text-align:left}
-.pesan{color:#b45309}
-section{display:none}
-section.aktif{display:block}
-@media(max-width:700px){body{display:block}nav{width:auto}nav a{display:inline-block}main{padding:14px}}
-</style>
-</head>
-<body>
-<nav>
-  <h3>Store Pulse</h3>
-  <a href="#sales">Sales Performance</a>
-  <a href="#stock">Stock Inventory</a>
-</nav>
-<main>
-  <section id="sales">
-    <h1>Sales Performance</h1>
-    Dari <input type="date" id="dari"> Sampai <input type="date" id="sampai"><br>
-    <button id="b7">7 hari terakhir</button><button id="bBulan">Bulan data terakhir</button><button id="bSemua">Semua data</button>
-    <p id="info">Memuat data...</p>
-    <p id="peringatan" class="pesan"></p>
-    <div class="kartu" id="kartu"></div>
-    <h2>Rekap per Minggu</h2><div class="tabel"><table id="minggu"></table></div>
-    <h2>Rekap per Hari</h2><div class="tabel"><table id="harian"></table></div>
-  </section>
-  <section id="stock">
-    <h1>Stock Inventory</h1>
-    <p id="infoStok">Memuat data...</p>
-    <div class="kartu" id="kartuStok"></div>
-    <div class="tabel"><table id="stok"></table></div>
-  </section>
-</main>
-
-<script>
-const LINK = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSv6n5feldbOmk_CICmjlNq5GKKpu5-5fcRPnsR8k9e2_XgxHciip6uiM6StqzqO34VokE-_CMPd7Yg/pub?single=true&output=csv&gid=';
-const URL_HARIAN = LINK + '668031120';
-const URL_INVENTORY = LINK + '2025011621';
-
-const $ = id => document.getElementById(id);
-const BULAN = {jan:1,feb:2,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,agu:8,aug:8,agt:8,sep:9,okt:10,oct:10,nov:11,des:12,dec:12};
-const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");
-const fmt = n => Math.round(n).toLocaleString("id-ID");
-const bagi = (a,b) => b ? a / b : 0;
-
-function menu(){
-  const h = location.hash === "#stock" ? "stock" : "sales";
-  document.querySelectorAll("section").forEach(s => s.classList.toggle("aktif", s.id === h));
-  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("aktif", a.hash === "#" + h));
-}
-window.onhashchange = menu; menu();
-
-function iso(y,m,d){
-  const t = new Date(Date.UTC(y,m-1,d));
-  if (t.getUTCMonth() !== m-1 || t.getUTCDate() !== d) return null;
-  return t.toISOString().slice(0,10);
-}
-function bacaTanggal(s){
-  s = String(s).trim().toLowerCase();
-  let m;
-  if (m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/)) return iso(+m[1], +m[2], +m[3]);
-  if (m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/))
-    return iso(m[3].length === 2 ? 2000 + +m[3] : +m[3], +m[2], +m[1]); // hari/bulan/tahun
-  if (m = s.match(/(\d{1,2})[\s-]+([a-z]{3})[a-z]*[\s-]+(\d{4})/))
-    return iso(+m[3], BULAN[m[2]], +m[1]);
-  return null;
-}
-function angka(s){
-  s = String(s || "").replace(/[^\d.,-]/g,"").replace(/[.,]\d{1,2}$/,"");
-  return Number(s.replace(/[.,]/g,"")) || 0;
-}
-function bacaCSV(teks){
-  const rows = []; let row = [], sel = "", kutip = false;
-  for (let i = 0; i < teks.length; i++){
-    const c = teks[i];
-    if (kutip){
-      if (c === '"' && teks[i+1] === '"'){ sel += '"'; i++; }
-      else if (c === '"') kutip = false;
-      else sel += c;
-    } else if (c === '"') kutip = true;
-    else if (c === ","){ row.push(sel); sel = ""; }
-    else if (c === "\n"){ row.push(sel); rows.push(row); row = []; sel = ""; }
-    else if (c !== "\r") sel += c;
+  :root {
+    --hijau-tua: #064e3b;
+    --hijau: #059669;
+    --teal: #0d9488;
+    --hijau-muda: #ecfdf5;
+    --garis: #d1fae5;
+    --teks: #12332c;
   }
-  row.push(sel); rows.push(row);
-  return rows;
-}
-// Nama kolom tidak peka huruf besar, spasi, atau garis bawah
-async function ambil(url, wajib){
-  const r = await fetch(url, {cache:"no-store"});
-  if (!r.ok) throw new Error("Gagal mengambil data (" + r.status + ")");
-  const rows = bacaCSV(await r.text());
-  const kepala = rows.shift().map(h => h.toLowerCase().replace(/[^a-z0-9]/g,""));
-  const hilang = wajib.filter(w => !kepala.includes(w));
-  if (hilang.length) throw new Error("Kolom tidak ditemukan: " + hilang.join(", ") + ". Kolom yang ada: " + kepala.join(", "));
-  return rows.map(r => Object.fromEntries(kepala.map((h,i) => [h, (r[i] || "").trim()])));
-}
-function tabel(id, judul, baris){
-  $(id).innerHTML = "<tr>" + judul.map(j => "<th>"+j+"</th>").join("") + "</tr>" +
-    baris.map(b => "<tr>" + b.map(v => "<td>"+esc(v)+"</td>").join("") + "</tr>").join("");
-}
-const kartu = (id, isi) => $(id).innerHTML = isi.map(k => "<div>"+k[0]+"<b>"+k[1]+"</b></div>").join("");
-
-let data = [];
-const JUDUL = ["Sales","Transaksi","Qty","Traffic","UPT","Basket Size","CR"];
-function ringkas(rows){
-  const t = {sales:0,trx:0,qty:0,traffic:0};
-  rows.forEach(r => { for (const k in t) t[k] += r[k]; });
-  return [fmt(t.sales), fmt(t.trx), fmt(t.qty), fmt(t.traffic), bagi(t.qty,t.trx).toFixed(2),
-    fmt(bagi(t.sales,t.trx)), (bagi(t.trx,t.traffic)*100).toFixed(1) + "%"];
-}
-function tampil(){
-  const a = $("dari").value, z = $("sampai").value;
-  const pilih = data.filter(r => (!a || r.tgl >= a) && (!z || r.tgl <= z));
-  $("info").textContent = pilih.length
-    ? pilih.length + " hari data (" + pilih[0].tgl + " s/d " + pilih[pilih.length-1].tgl + ")"
-    : "Tidak ada data pada rentang ini";
-  kartu("kartu", ringkas(pilih).map((v,i) => [JUDUL[i], v]));
-  const grup = {};
-  pilih.forEach(r => {
-    const k = r.tgl.slice(0,7) + " Week " + Math.min(4, Math.ceil(+r.tgl.slice(8)/7));
-    (grup[k] = grup[k] || []).push(r);
-  });
-  tabel("minggu", ["Minggu",...JUDUL], Object.keys(grup).map(k => [k, ...ringkas(grup[k])]));
-  tabel("harian", ["Tanggal",...JUDUL], pilih.map(r => [r.tgl, ...ringkas([r])]));
-}
-function atur(a,z){ $("dari").value = a; $("sampai").value = z; tampil(); }
-const akhir = () => data.length ? data[data.length-1].tgl : "";
-$("dari").onchange = $("sampai").onchange = tampil;
-$("b7").onclick = () => {
-  if (!data.length) return;
-  const d = new Date(akhir()); d.setUTCDate(d.getUTCDate()-6);
-  atur(d.toISOString().slice(0,10), akhir());
-};
-$("bBulan").onclick = () => atur(akhir() && akhir().slice(0,8) + "01", akhir());
-$("bSemua").onclick = () => data.length && atur(data[0].tgl, akhir());
-
-ambil(URL_HARIAN, ["date","sales","transactions","qty","traffic"]).then(rows => {
-  const gagal = [];
-  rows.forEach((r,i) => {
-    if (!r.date) return;
-    const tgl = bacaTanggal(r.date);
-    if (!tgl) return gagal.push("baris " + (i+2) + ": " + r.date);
-    data.push({tgl, sales:angka(r.sales), trx:angka(r.transactions), qty:angka(r.qty), traffic:angka(r.traffic)});
-  });
-  data.sort((x,y) => x.tgl.localeCompare(y.tgl));
-  if (gagal.length) $("peringatan").textContent = "Tanggal tidak terbaca: " + gagal.slice(0,5).join("; ");
-  $("bBulan").onclick();
-}).catch(e => $("info").textContent = e.message);
-
-ambil(URL_INVENTORY, ["mclv3","availableqty"]).then(rows => {
-  const s = {};
-  rows.forEach(r => { if (r.mclv3) s[r.mclv3] = (s[r.mclv3] || 0) + angka(r.availableqty); });
-  const total = Object.values(s).reduce((a,b) => a+b, 0);
-  $("infoStok").textContent = "";
-  kartu("kartuStok", [["Total Available Qty", fmt(total)], ["Jumlah MC LV 3", Object.keys(s).length]]);
-  tabel("stok", ["MC LV 3","Available Qty","Porsi"],
-    Object.keys(s).sort((a,b) => s[b]-s[a]).map(k => [k, fmt(s[k]), (bagi(s[k],total)*100).toFixed(1) + "%"]));
-}).catch(e => $("infoStok").textContent = e.message);
-</script>
-</body>
-</html>
+  * { box-sizing: border-box; margin: 0; font-family: Segoe UI, Arial, sans-serif; }
+  body { display: flex; min-height: 100vh; background: #ffffff; color: var(--teks); }
+  aside { width: 240px; background: linear-gradient(180deg, #064e3b, #047857); color: #fff; padding: 20px 14px; flex-shrink: 0; }
+  aside h1 { font-size: 22px; }
+  aside small { opacity: .75; }
+  aside input { width: 100%; margin: 16px 0; padding: 9px; border: 0; border-radius: 8px; }
+  aside a { display: block; padding: 10px 12px; margin-bottom: 4px; color: #fff; text-decoration: none; border-radius: 8px; }
+  aside a:hover, aside a.active { background: rgba(255,255,255,.18); }
+  main { flex: 1; padding: 28px; min-width: 0; }
+  h2 { color: var(--hijau-tua); }
+  h3 { margin: 28px 0 10px; color: var(--hijau-tua); }
+  .hero { background: linear-gradient(135deg, #047857, #0d9488); color: #fff; padding: 24px; border-radius: 16px; margin-bottom: 22px; }
+  .grid { display: grid;

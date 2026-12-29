@@ -137,6 +137,12 @@
   const iso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
   const NAMA_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
+  // ambil nilai dari kolom pertama yang ada (judul kolom boleh Indonesia atau Inggris)
+  const ambil = (r, ...nama) => {
+    for (const k of nama) if (r[k] !== undefined && r[k] !== '') return r[k];
+    return '';
+  };
+
   function num(v) {   // baca angka: "15250000", "15.250.000", "15,250,000", "Rp 15.250.000"
     let s = String(v || '').replace(/[^0-9.,\-]/g, '');
     if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
@@ -152,7 +158,7 @@
   function deteksiTgl(rows) {
     let pertamaBesar = false, keduaBesar = false;
     rows.forEach(r => {
-      const m = String(r.date || '').trim().match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+      const m = String(ambil(r, 'date', 'tanggal')).trim().match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
       if (!m) return;
       if (+m[1] > 12) pertamaBesar = true;
       if (+m[2] > 12) keduaBesar = true;
@@ -333,15 +339,24 @@
       csv(SUMBER.inventory).catch(e => { ERR.inventory = e.message; console.error('INVENTORY', e); return []; })
     ]);
     try {
-      ADA_EAC = h.length > 0 && ('member_trx' in h[0]);
+      ADA_EAC = h.length > 0 && ('member_trx' in h[0] || 'member trx' in h[0]);
 
       deteksiTgl(h);
-      HARIAN = h.map(r => ({ date: tgl(r.date), sales: num(r.sales), trx: num(r.transactions), qty: num(r.qty),
-                             traffic: num(r.traffic), eac: num(r.member_trx) }))
-                .filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date));
+      HARIAN = h.map(r => ({
+        date:    tgl(ambil(r, 'date', 'tanggal')),
+        sales:   num(ambil(r, 'sales', 'penjualan')),
+        trx:     num(ambil(r, 'transactions', 'transaksi', 'trx')),
+        qty:     num(ambil(r, 'qty', 'quantity')),
+        traffic: num(ambil(r, 'traffic')),
+        eac:     num(ambil(r, 'member_trx', 'member trx'))
+      })).filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date));
 
       deteksiTgl(i);
-      INV = i.map(r => ({ mc: r.mc_lv3, avail: num(r.available_qty), date: tgl(r.date) })).filter(d => d.mc);
+      INV = i.map(r => ({
+        mc:    ambil(r, 'mc_lv3', 'mc lv3', 'mc lv 3', 'mc'),
+        avail: num(ambil(r, 'available_qty', 'available qty', 'available', 'stock')),
+        date:  tgl(ambil(r, 'date', 'tanggal'))
+      })).filter(d => d.mc);
 
       if (HARIAN.length) {
         MIN = HARIAN[0].date; MAX = HARIAN[HARIAN.length - 1].date;

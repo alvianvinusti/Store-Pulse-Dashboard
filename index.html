@@ -393,7 +393,7 @@
 
   // ========== PEMUAT DATA (per tab, disimpan sementara agar cepat) ==========
   let ADA_EAC = false;
-  const NAMA_PRODUK = ['produk', 'product', 'nama produk', 'nama_produk', 'item', 'deskripsi', 'description', 'artikel', 'article', 'nama'];
+  const NAMA_PRODUK = ['produk', 'product', 'nama produk', 'nama_produk', 'sku name', 'item', 'deskripsi', 'description', 'artikel', 'article', 'nama'];
   const KODE_PRODUK = ['kode_produk', 'kode produk', 'sku', 'code', 'kode artikel'];
   const MC = ['mc_lv3', 'mc lv3', 'mc lv 3', 'mc'];
 
@@ -572,4 +572,519 @@
     const H = res.list;
     const dari = $('tgl-dari').value || MIN, sampai = $('tgl-sampai').value || MAX;
     if (!H.length || !dari || !sampai) {
-      $('an-info').innerHTML = `<span class="err">Data HARIAN belum tersedia${res.err ? ' (' + esc(res.err) + ')' : ''}.
+      $('an-info').innerHTML = `<span class="err">Data HARIAN belum tersedia${res.err ? ' (' + esc(res.err) + ')' : ''}.</span>`;
+      return;
+    }
+
+    const n = selisihHari(dari, sampai) + 1;
+    const pSampai = addHari(dari, -1), pDari = addHari(pSampai, -(n - 1));
+    const C = H.filter(d => d.date >= dari && d.date <= sampai);
+    const P = H.filter(d => d.date >= pDari && d.date <= pSampai);
+    const c = ukur(C), p = ukur(P), adaP = P.length > 0;
+
+    $('an-info').innerHTML = `Periode dianalisa: <b>${dari}</b> s/d <b>${sampai}</b> (${n} hari, ${C.length} hari berdata). ` +
+      `Pembanding: <b>${pDari}</b> s/d <b>${pSampai}</b> (${P.length} hari berdata).` +
+      (adaP ? '' : ' <span class="err">Tidak ada data pembanding. Pilih rentang yang lebih pendek (misalnya 7 hari terakhir) agar ada periode sebelumnya.</span>');
+
+    $('tbl-an').innerHTML = '<tr><th>Indikator</th><th>Periode ini</th><th>Periode lalu</th><th>Perubahan</th></tr>' +
+      MET.map(([nama, k, f]) => {
+        const a = c[k], b = p[k], d = (adaP && b) ? (a - b) / b : null;
+        const kls = d === null ? '' : d < 0 ? 'turun' : 'naik';
+        return `<tr><td>${nama}</td><td>${f(a)}</td><td>${adaP ? f(b) : '-'}</td><td class="${kls}">${d === null ? '-' : (d < 0 ? '▼ ' : '▲ ') + sgn(d * 100)}</td></tr>`;
+      }).join('');
+
+    const turun = MET.map(([nama, k, f]) => ({ nama, k, f, a: c[k], b: p[k], d: (adaP && p[k]) ? (c[k] - p[k]) / p[k] : null }))
+      .filter(x => x.d !== null && x.d < 0).sort((x, y) => x.d - y.d);
+    const label = d => d <= -0.10 ? 'Kritis' : d <= -0.05 ? 'Perlu perhatian' : 'Turun ringan';
+    if (!adaP) $('an-temuan').innerHTML = '<div class="tm">Belum bisa dianalisa karena tidak ada data pembanding.</div>';
+    else if (!turun.length) $('an-temuan').innerHTML = '<div class="ok">✅ Tidak ada indikator yang menurun dibanding periode sebelumnya.</div>';
+    else $('an-temuan').innerHTML = turun.map(x =>
+      `<div class="tm"><b>${x.nama}: ${label(x.d)}</b> (${sgn(x.d * 100)}), dari ${x.f(x.b)} menjadi ${x.f(x.a)}.<br><span class="note">${HINT_MET[x.k]}</span></div>`).join('');
+
+    let driver = [];
+    const semuaPositif = adaP && [c, p].every(o => o.sales > 0 && o.traffic > 0 && o.cr > 0 && o.upt > 0 && o.atv > 0);
+    if (semuaPositif) {
+      const lm = c.sales === p.sales ? c.sales : (c.sales - p.sales) / (Math.log(c.sales) - Math.log(p.sales));
+      driver = [['Traffic (jumlah pengunjung)', 'traffic'], ['CR (konversi pengunjung ke transaksi)', 'cr'],
+                ['UPT (item per transaksi)', 'upt'], ['ATV (rata-rata harga per item)', 'atv']]
+        .map(([nama, k]) => ({ nama, k, perubahan: (c[k] - p[k]) / p[k], dampak: lm * Math.log(c[k] / p[k]) }))
+        .sort((x, y) => x.dampak - y.dampak);
+      $('tbl-driver').innerHTML = '<tr><th>Faktor</th><th>Perubahan</th><th>Dampak ke Sales</th></tr>' +
+        driver.map(x => `<tr><td>${x.nama}</td><td class="${x.perubahan < 0 ? 'turun' : 'naik'}">${sgn(x.perubahan * 100)}</td><td class="${x.dampak < 0 ? 'turun' : 'naik'}">${x.dampak < 0 ? '-' : '+'}${rp(Math.abs(x.dampak))}</td></tr>`).join('') +
+        `<tr><th>Total perubahan sales</th><th></th><th>${c.sales - p.sales < 0 ? '-' : '+'}${rp(Math.abs(c.sales - p.sales))}</th></tr>`;
+      if (driver[0].dampak < 0) {
+        $('an-temuan').innerHTML += `<div class="tm"><b>Fokus perbaikan utama: ${driver[0].nama}</b><br><span class="note">${HINT_DRIVER[driver[0].k]}</span></div>`;
+      }
+    } else {
+      $('tbl-driver').innerHTML = '<tr><td>Data belum cukup untuk menghitung penyebab (butuh data kedua periode).</td></tr>';
+    }
+
+    const LS = await data('lost');
+    const ls = LS.list.filter(d => d.date >= dari && d.date <= sampai);
+    const lsTotal = ls.reduce((t, d) => t + d.nilai, 0);
+    const lsMap = {};
+    ls.forEach(d => { const k = d.produk || '(tanpa nama)'; lsMap[k] = lsMap[k] || { nilai: 0, qty: 0 }; lsMap[k].nilai += d.nilai; lsMap[k].qty += d.qty; });
+    const lsTop = Object.entries(lsMap).sort((a, b) => b[1].nilai - a[1].nilai).slice(0, 5);
+    if (!ls.length) $('an-lost').innerHTML = LS.err ? `<span class="note">Data Lost Sales belum tersedia (${esc(LS.err)}).</span>` : '<div class="ok">Tidak ada lost sales tercatat pada periode ini.</div>';
+    else $('an-lost').innerHTML = `<div class="tm"><b>${ls.length} kejadian, estimasi nilai ${rp(lsTotal)}</b><br>` +
+      lsTop.map(([k, v]) => `${esc(k)}: ${rp(v.nilai)} (${ang(v.qty)} pcs)`).join('<br>') + '</div>';
+
+    const T = [];
+    T.push('ANALISA STORE PERFORMANCE');
+    T.push(`Periode dianalisa : ${dari} s/d ${sampai} (${n} hari)`);
+    T.push(`Periode pembanding: ${pDari} s/d ${pSampai}` + (adaP ? '' : ' (data tidak tersedia)'));
+    T.push('');
+    T.push('1) PERBANDINGAN KPI (periode ini vs pembanding)');
+    MET.forEach(([nama, k, f]) => {
+      const d = (adaP && p[k]) ? sgn((c[k] - p[k]) / p[k] * 100) : '-';
+      T.push(`- ${nama}: ${f(c[k])} vs ${adaP ? f(p[k]) : '-'} (${d})`);
+    });
+    T.push('');
+    T.push('2) INDIKATOR YANG MENURUN');
+    if (turun.length) turun.forEach(x => T.push(`- ${x.nama}: ${sgn(x.d * 100)} (${label(x.d)})`));
+    else T.push(adaP ? '- Tidak ada indikator yang menurun.' : '- Tidak bisa dihitung (tidak ada data pembanding).');
+    T.push('');
+    T.push('3) PENYEBAB PERUBAHAN SALES (Sales = Traffic x CR x UPT x ATV)');
+    if (driver.length) driver.forEach(x => T.push(`- ${x.nama}: ${sgn(x.perubahan * 100)}, dampak ke sales ${x.dampak < 0 ? '-' : '+'}${rp(Math.abs(x.dampak))}`));
+    else T.push('- Tidak bisa dihitung.');
+    T.push('');
+    T.push('4) RINCIAN PER MINGGU (periode ini)');
+    const mg = perMinggu(C);
+    [1, 2, 3, 4].forEach(w => {
+      if (!mg[w].length) return;
+      const m = metrik(total(mg[w]));
+      T.push(`- Week ${w}: Sales ${rp(m.sales)}, Transaksi ${ang(m.trx)}, UPT ${m.upt.toFixed(2)}, BS ${rp(m.bs)}, Traffic ${ang(m.traffic)}`);
+    });
+    T.push('');
+    T.push('5) LOST SALES (periode ini)');
+    if (ls.length) {
+      T.push(`- ${ls.length} kejadian, estimasi nilai ${rp(lsTotal)}`);
+      lsTop.forEach(([k, v]) => T.push(`- ${k}: ${rp(v.nilai)} (${ang(v.qty)} pcs)`));
+    } else T.push('- Tidak ada data lost sales.');
+    T.push('');
+    T.push('TUGAS UNTUK CLAUDE:');
+    T.push('Berperanlah sebagai analis retail untuk store head. Berdasarkan data di atas:');
+    T.push('1. Problem identification: apa masalah utama, urutkan dari dampak terbesar dan jelaskan alasannya dari data.');
+    T.push('2. Root cause: kemungkinan akar masalah tiap indikator yang menurun, serta data tambahan yang perlu dicek.');
+    T.push('3. Corrective action: langkah perbaikan konkret per masalah, lengkap dengan prioritas, PIC (store head/RA), target angka, dan timeline 7 hari.');
+    T.push('4. Monitoring: KPI harian yang dipantau dan batas peringatannya.');
+    T.push('Tulis dalam bahasa Indonesia yang ringkas dan praktis untuk toko retail.');
+    $('an-teks').value = T.join('\n');
+    $('salin-info').textContent = '';
+  }
+
+  // ========== HALAMAN: SALES TREND ==========
+  async function renderTrend() {
+    const [rh, rj] = await Promise.all([data('harian'), data('jam')]);
+    const HD = rh.list.filter(d => dalam(d.date));
+    const JD = rj.list.filter(d => dalam(d.date));
+
+    $('tr-info').innerHTML = rh.err ? `<span class="err">Data HARIAN gagal dimuat (${esc(rh.err)}).</span>`
+      : (HD.length ? `${HD.length} hari data (${HD[0].date} s/d ${HD[HD.length - 1].date})` : 'Tidak ada data pada rentang tanggal ini');
+
+    const hrs = {};
+    URUT_HARI.forEach(i => hrs[i] = []);
+    HD.forEach(d => hrs[hariKe(d.date)].push(d.sales));
+    const rata = URUT_HARI.map(i => hrs[i].length ? hrs[i].reduce((a, b) => a + b, 0) / hrs[i].length : 0);
+    const mxRata = Math.max(0, ...rata);
+    const idxTop = rata.indexOf(mxRata);
+    const terbaik = HD.slice().sort((a, b) => b.sales - a.sales)[0];
+
+    const perJam = {};
+    JD.forEach(d => { perJam[d.hour] = (perJam[d.hour] || 0) + d.sales; });
+    const jamKeys = Object.keys(perJam).map(Number).sort((a, b) => a - b);
+    const jamTop = jamKeys.slice().sort((a, b) => perJam[b] - perJam[a])[0];
+
+    $('tr-kpi').innerHTML = [
+      ['Tanggal dengan sales tertinggi', terbaik ? `${terbaik.date} (${NAMA_HARI[hariKe(terbaik.date)]})<br><small>${rp(terbaik.sales)}</small>` : '-'],
+      ['Hari paling ramai (rata-rata)', mxRata ? `${NAMA_HARI[URUT_HARI[idxTop]]}<br><small>${rp(mxRata)} per hari</small>` : '-'],
+      ['Jam paling ramai', jamTop !== undefined ? `${pad(jamTop)}:00 - ${pad(jamTop + 1)}:00<br><small>${rp(perJam[jamTop])} total</small>` : '-']
+    ].map(([n, v]) => `<div class="card"><span>${n}</span><div class="kpi" style="font-size:18px">${v}</div></div>`).join('');
+
+    gambar('ch-tren', 'line', 'Sales per tanggal', HD.map(d => d.date), HD.map(d => d.sales));
+    gambar('ch-weekday', 'bar', 'Rata-rata sales', URUT_HARI.map(i => NAMA_HARI[i]), rata);
+
+    if (!JD.length) {
+      $('tbl-heat').innerHTML = '';
+      $('tr-top').innerHTML = '';
+      $('tr-jam-info').innerHTML = rj.err ? `<span class="err">Data jam belum bisa dimuat: ${esc(rj.err)}. Pastikan tab SALES TREND dipublikasikan sebagai CSV dan hanya berisi tabel Date, Hour, Sales, Qty, Transaksi.</span>`
+                                          : 'Tidak ada data jam pada rentang tanggal ini.';
+      buatChart('ch-jam', { type: 'bar', data: { labels: [], datasets: [] } });
+      return;
+    }
+    $('tr-jam-info').textContent = 'Angka = rata-rata sales (juta Rp) pada hari dan jam tersebut. Makin gelap makin ramai.';
+    const sum = {}, tglPerHari = {};
+    JD.forEach(d => {
+      const w = hariKe(d.date), k = w + '_' + d.hour;
+      sum[k] = (sum[k] || 0) + d.sales;
+      (tglPerHari[w] = tglPerHari[w] || new Set()).add(d.date);
+    });
+    const avg = (w, h) => tglPerHari[w] ? (sum[w + '_' + h] || 0) / tglPerHari[w].size : 0;
+    const jamSet = [...new Set(JD.map(d => d.hour))].sort((a, b) => a - b);
+    let mx = 0;
+    URUT_HARI.forEach(w => jamSet.forEach(h => { mx = Math.max(mx, avg(w, h)); }));
+    $('tbl-heat').innerHTML = '<tr><th>Hari \\ Jam</th>' + jamSet.map(h => `<th>${pad(h)}</th>`).join('') + '</tr>' +
+      URUT_HARI.map(w => `<tr><td>${NAMA_HARI[w]}</td>` + jamSet.map(h => {
+        const v = avg(w, h), a = mx ? v / mx : 0;
+        return `<td style="background:rgba(5,150,105,${(0.06 + a * 0.9).toFixed(2)});color:${a > 0.55 ? '#fff' : 'inherit'}">${v ? (v / 1e6).toFixed(1) : '-'}</td>`;
+      }).join('') + '</tr>').join('');
+
+    const slot = [];
+    URUT_HARI.forEach(w => jamSet.forEach(h => { const v = avg(w, h); if (v > 0) slot.push({ w, h, v }); }));
+    slot.sort((a, b) => b.v - a.v);
+    $('tr-top').innerHTML = '<h3 style="margin-top:18px">5 Slot Paling Ramai</h3>' +
+      slot.slice(0, 5).map((s, i) => `<div class="ok">${i + 1}. <b>${NAMA_HARI[s.w]}, ${pad(s.h)}:00 - ${pad(s.h + 1)}:00</b>: rata-rata ${rp(s.v)} per jam</div>`).join('');
+
+    gambar('ch-jam', 'bar', 'Total sales per jam', jamKeys.map(h => pad(h) + ':00'), jamKeys.map(h => perJam[h]));
+  }
+
+  // ========== HALAMAN: PRODUK PARETO ==========
+  async function renderPareto() {
+    const res = await data('produk');
+    const L = res.list.filter(d => dalam(d.date));
+    if (!L.length) {
+      kosong('pr-info', 'PRODUK', res);
+      $('pr-kpi').innerHTML = ''; $('tbl-pareto').innerHTML = '';
+      buatChart('ch-pareto', { type: 'bar', data: { labels: [], datasets: [] } });
+      return;
+    }
+    const map = {};
+    L.forEach(d => {
+      const k = d.kode || d.produk;
+      const x = map[k] = map[k] || { nama: d.produk || d.kode, kode: d.kode, sales: 0, qty: 0 };
+      x.sales += d.sales; x.qty += d.qty;
+    });
+    const key = $('pr-urut').value;
+    const arr = Object.values(map).sort((a, b) => b[key] - a[key]);
+    const totSales = arr.reduce((t, x) => t + x.sales, 0);
+    const totKey = arr.reduce((t, x) => t + x[key], 0);
+    const top = arr.slice(0, 10);
+    const topKey = top.reduce((t, x) => t + x[key], 0);
+
+    $('pr-info').textContent = `${L.length} baris data, ${arr.length} produk, diurutkan berdasarkan ${key === 'sales' ? 'sales' : 'qty'}`;
+    $('pr-kpi').innerHTML = [
+      ['Jumlah produk terjual', ang(arr.length)],
+      ['Total sales semua produk', rp(totSales)],
+      ['Kontribusi 10 teratas', totKey ? pct(topKey / totKey) : '-']
+    ].map(([n, v]) => `<div class="card"><span>${n}</span><div class="kpi">${v}</div></div>`).join('');
+
+    let cum = 0;
+    const cumArr = top.map(x => { cum += x[key]; return totKey ? +(cum / totKey * 100).toFixed(1) : 0; });
+    buatChart('ch-pareto', {
+      data: {
+        labels: top.map(x => x.nama),
+        datasets: [
+          { type: 'bar', label: key === 'sales' ? 'Sales' : 'Qty', data: top.map(x => x[key]), backgroundColor: '#059669', yAxisID: 'y' },
+          { type: 'line', label: 'Kumulatif %', data: cumArr, borderColor: '#0d9488', backgroundColor: '#0d9488', yAxisID: 'y1' }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        scales: { y: { beginAtZero: true }, y1: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false } } }
+      }
+    });
+
+    cum = 0;
+    $('tbl-pareto').innerHTML = '<tr><th>#</th><th>Produk</th><th>Qty</th><th>Sales</th><th>Kontribusi</th><th>Kumulatif</th></tr>' +
+      top.map((x, i) => {
+        cum += x[key];
+        return `<tr><td>${i + 1}</td><td>${esc(x.nama)}</td><td>${ang(x.qty)}</td><td>${rp(x.sales)}</td><td>${totKey ? pct(x[key] / totKey) : '-'}</td><td>${totKey ? pct(cum / totKey) : '-'}</td></tr>`;
+      }).join('');
+  }
+
+  // ========== HALAMAN: RA PERFORMANCE ==========
+  async function renderRA() {
+    const res = await data('ra');
+    const L = res.list.filter(d => dalam(d.date));
+    if (!L.length) {
+      kosong('ra-info', 'RA', res);
+      $('tbl-ra').innerHTML = '';
+      buatChart('ch-ra', { type: 'bar', data: { labels: [], datasets: [] } });
+      return;
+    }
+    const map = {};
+    L.forEach(d => {
+      const k = d.ra || '(tanpa nama)';
+      const x = map[k] = map[k] || { sales: 0, trx: 0, qty: 0 };
+      x.sales += d.sales; x.trx += d.trx; x.qty += d.qty;
+    });
+    const arr = Object.entries(map).sort((a, b) => b[1].sales - a[1].sales);
+    const T = arr.reduce((t, [, x]) => ({ sales: t.sales + x.sales, trx: t.trx + x.trx, qty: t.qty + x.qty }), { sales: 0, trx: 0, qty: 0 });
+    $('ra-info').textContent = `${arr.length} sales person, diurutkan dari sales tertinggi`;
+    const baris = (no, nama, x) => `<tr><td>${no}</td><td>${esc(nama)}</td><td>${rp(x.sales)}</td><td>${ang(x.trx)}</td><td>${(x.trx ? x.qty / x.trx : 0).toFixed(2)}</td><td>${rp(x.trx ? x.sales / x.trx : 0)}</td><td>${ang(x.qty)}</td></tr>`;
+    $('tbl-ra').innerHTML = '<tr><th>#</th><th>RA</th><th>Sales</th><th>Transaksi</th><th>UPT</th><th>BS</th><th>Qty</th></tr>' +
+      arr.map(([nama, x], i) => baris(i + 1, nama, x)).join('') + baris('', 'TOTAL', T).replace(/<td>/g, '<td style="font-weight:700">');
+    gambar('ch-ra', 'bar', 'Sales', arr.map(([nama]) => nama), arr.map(([, x]) => x.sales));
+  }
+
+  // ========== HALAMAN: RINGKASAN STOK ==========
+  async function renderInventory() {
+    const res = await data('inventory');
+    const INV = res.list;
+    const tot = INV.reduce((t, d) => t + d.avail, 0);
+    const urut = INV.slice().sort((a, b) => b.avail - a.avail);
+    const adaTgl = INV.find(d => d.date);
+
+    if (res.err) $('inv-info').innerHTML = `<span class="err">Data INVENTORY gagal dimuat (${esc(res.err)}). Cek link publish CSV di index.html.</span>`;
+    else $('inv-info').textContent = INV.length ? (adaTgl ? 'Stok per ' + adaTgl.date : '') : 'Data inventory belum tersedia';
+
+    $('kpi-inv').innerHTML = `<div class="card"><span>Total Stock Available</span><div class="kpi">${ang(tot)}</div></div>`;
+    $('tbl-inv').innerHTML = '<tr><th>MC Level 3</th><th>Available Qty</th><th>Kontribusi</th></tr>' +
+      urut.map(d => `<tr><td>${esc(d.mc)}</td><td>${ang(d.avail)}</td><td>${pct(tot ? d.avail / tot : 0)}</td></tr>`).join('') +
+      `<tr><th>Total</th><th>${ang(tot)}</th><th>100%</th></tr>`;
+    gambar('ch-inv', 'bar', 'Available Qty', urut.map(d => d.mc), urut.map(d => d.avail));
+  }
+
+  // ========== HALAMAN: LOST SALES ==========
+  async function renderLost() {
+    const res = await data('lost');
+    const L = res.list.filter(d => dalam(d.date));
+    if (!L.length) {
+      kosong('ls-info', 'LOSTSALES', res);
+      $('ls-kpi').innerHTML = ''; $('tbl-ls-top').innerHTML = ''; $('tbl-ls').innerHTML = '';
+      buatChart('ch-ls', { type: 'bar', data: { labels: [], datasets: [] } });
+      return;
+    }
+    const totNilai = L.reduce((t, d) => t + d.nilai, 0);
+    const totQty = L.reduce((t, d) => t + d.qty, 0);
+    $('ls-info').textContent = `${L.length} kejadian pada rentang tanggal yang dipilih`;
+    $('ls-kpi').innerHTML = [
+      ['Estimasi nilai lost sales', rp(totNilai)], ['Jumlah kejadian', ang(L.length)], ['Total qty', ang(totQty)]
+    ].map(([n, v]) => `<div class="card"><span>${n}</span><div class="kpi">${v}</div></div>`).join('');
+
+    const map = {};
+    L.forEach(d => { const k = d.produk || '(tanpa nama)'; const x = map[k] = map[k] || { nilai: 0, qty: 0, n: 0 }; x.nilai += d.nilai; x.qty += d.qty; x.n++; });
+    $('tbl-ls-top').innerHTML = '<tr><th>Produk</th><th>Kejadian</th><th>Qty</th><th>Nilai</th></tr>' +
+      Object.entries(map).sort((a, b) => b[1].nilai - a[1].nilai).slice(0, 10)
+        .map(([k, x]) => `<tr><td>${esc(k)}</td><td>${x.n}</td><td>${ang(x.qty)}</td><td>${rp(x.nilai)}</td></tr>`).join('');
+
+    const perTgl = {};
+    L.forEach(d => { perTgl[d.date] = (perTgl[d.date] || 0) + d.nilai; });
+    const tgls = Object.keys(perTgl).sort();
+    gambar('ch-ls', 'bar', 'Nilai lost sales', tgls, tgls.map(t => perTgl[t]));
+
+    const adaAlasan = L.some(d => d.alasan);
+    const urut = L.slice().sort((a, b) => b.date.localeCompare(a.date));
+    $('tbl-ls').innerHTML = '<tr><th>Tanggal</th><th>Produk</th><th>Qty</th><th>Harga</th><th>Nilai</th>' + (adaAlasan ? '<th>Alasan</th>' : '') + '</tr>' +
+      urut.slice(0, 200).map(d => `<tr><td>${d.date}</td><td>${esc(d.produk)}</td><td>${ang(d.qty)}</td><td>${rp(d.harga)}</td><td>${rp(d.nilai)}</td>${adaAlasan ? `<td style="text-align:left">${esc(d.alasan)}</td>` : ''}</tr>`).join('') +
+      (urut.length > 200 ? `<tr><td colspan="${adaAlasan ? 6 : 5}">Menampilkan 200 data terbaru dari ${urut.length}. Persempit rentang tanggal untuk melihat lainnya.</td></tr>` : '');
+  }
+
+  // ========== HALAMAN: DETENTION STOCK (drop file export BIN) ==========
+  // Atur aturan zona di sini (huruf kecil semua):
+  const ZONA_WAREHOUSE = ['warehouse'];         // zona yang berarti MASIH DI BIN / belum didisplay
+  const ZONA_SALES     = ['sales area', 'pos']; // zona yang berarti SUDAH DI DISPLAY
+  const PREFIX_PRODUK  = '91';                  // kode SKU produk jual (paper bag/voucher berawalan 98, stuffing 81)
+  const NAMA_STATUS = { belum: 'Belum didisplay', sebagian: 'Sebagian di display', sudah: 'Sudah di display' };
+  const KUNCI_SIMPAN = 'storepulse_detention_v1';
+
+  let DT = null, DT_VIEW = [], MC_DIISI = '', DT_GAGAL_SIMPAN = false;
+  try { const t = localStorage.getItem(KUNCI_SIMPAN); if (t) DT = JSON.parse(t); } catch (e) { DT = null; }
+
+  const normKey = k => String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const statusDT = x => (x.wh > 0 && x.sa <= 0) ? 'belum' : (x.wh > 0 && x.sa > 0) ? 'sebagian' : 'sudah';
+
+  let XLSX_P = null;
+  function muatXLSX() {
+    if (typeof XLSX !== 'undefined') return Promise.resolve();
+    if (!XLSX_P) XLSX_P = new Promise((ok, gagal) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+      s.onload = ok;
+      s.onerror = () => { XLSX_P = null; gagal(new Error('Library pembaca Excel gagal dimuat. Cek koneksi internet lalu coba lagi.')); };
+      document.head.appendChild(s);
+    });
+    return XLSX_P;
+  }
+
+  async function bacaFileBIN(file) {
+    await muatXLSX();
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const raw = XLSX.utils.sheet_to_json(ws, { defval: '' });
+    if (!raw.length) throw new Error('File kosong atau tidak terbaca.');
+    const rows = raw.map(r => { const o = {}; for (const k in r) o[normKey(k)] = r[k]; return o; });
+    const hilang = ['zonecode', 'availableqty'].filter(k => !(k in rows[0]));
+    if (hilang.length) throw new Error('Kolom ' + hilang.join(', ') + ' tidak ditemukan. Pastikan ini file export BIN (ada kolom Zone Code dan Available Qty).');
+    const data = rows.map(r => [
+      String(r.skuname || '').trim(), String(r.skucode || '').trim(), String(r.mclv3 || '').trim(),
+      String(r.zonecode || '').trim(), String(r.bincode || '').trim(), num(r.availableqty)
+    ]).filter(x => x[0] || x[1]);
+    return { nama: file.name, waktu: new Date().toISOString(), rows: data };
+  }
+
+  function terapkanDT(dt) {
+    DT = dt;
+    DT_GAGAL_SIMPAN = false;
+    try { localStorage.setItem(KUNCI_SIMPAN, JSON.stringify(dt)); } catch (e) { DT_GAGAL_SIMPAN = true; }
+    jalan('detention');
+  }
+  async function tanganiFile(file) {
+    if (!file) return;
+    $('dt-info').textContent = 'Membaca ' + file.name + '...';
+    try { terapkanDT(await bacaFileBIN(file)); }
+    catch (e) { $('dt-info').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+  }
+
+  function isiMC() {
+    const sel = $('dt-mc'), lama = sel.value;
+    const set = [...new Set(DT.rows.map(r => r[2]).filter(Boolean))].sort();
+    sel.innerHTML = '<option value="">Semua MC LV 3</option>' + set.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+    sel.value = set.includes(lama) ? lama : '';
+  }
+
+  function kelompokDT() {
+    const map = {}, lain = new Set();
+    DT.rows.forEach(([nama, kode, mc, zona, bin, av]) => {
+      const z = zona.toLowerCase();
+      const j = ZONA_WAREHOUSE.includes(z) ? 'W' : ZONA_SALES.includes(z) ? 'S' : '';
+      if (!j) { if (zona) lain.add(zona); return; }
+      const k = kode || nama;
+      const x = map[k] = map[k] || { nama, kode, mc, wh: 0, sa: 0, bins: new Set() };
+      if (j === 'W') { x.wh += av; if (av > 0 && bin) x.bins.add(bin); } else x.sa += av;
+    });
+    const list = Object.values(map);
+    list.forEach(x => { x.wh = Math.max(0, x.wh); x.sa = Math.max(0, x.sa); });
+    return { list: list.filter(x => x.wh > 0 || x.sa > 0), zonaLain: [...lain] };
+  }
+
+  async function renderDetention() {
+    if (!DT) {
+      $('dt-info').textContent = 'Belum ada file. Tarik file export BIN (.xlsx) ke kotak di atas.';
+      $('dt-kpi').innerHTML = ''; $('tbl-dt').innerHTML = ''; DT_VIEW = [];
+      return;
+    }
+    if (MC_DIISI !== DT.waktu) { isiMC(); MC_DIISI = DT.waktu; }
+
+    const { list: semua, zonaLain } = kelompokDT();
+    const dasar = $('dt-produk').checked ? semua.filter(x => String(x.kode).startsWith(PREFIX_PRODUK)) : semua;
+    const belum = dasar.filter(x => statusDT(x) === 'belum');
+    const sebagian = dasar.filter(x => statusDT(x) === 'sebagian');
+
+    const m = (DT.nama || '').match(/(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})/);
+    const waktuExport = m ? ` · data export ${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : '';
+    $('dt-info').innerHTML = `File: <b>${esc(DT.nama)}</b> (${ang(DT.rows.length)} baris)${waktuExport}. ` +
+      `Warehouse = belum di display, Sales Area/POS = sudah di display.` +
+      (zonaLain.length ? ` Zona diabaikan: ${esc(zonaLain.join(', '))}.` : '') +
+      (DT_GAGAL_SIMPAN ? ' <span class="err">Data tidak bisa disimpan di browser; drop ulang file setelah refresh.</span>' : '');
+
+    $('dt-kpi').innerHTML = [
+      ['Qty di Warehouse', ang(dasar.reduce((t, x) => t + x.wh, 0))],
+      ['Qty di Sales Area', ang(dasar.reduce((t, x) => t + x.sa, 0))],
+      ['Produk belum didisplay', ang(belum.length) + '<br><small>' + ang(belum.reduce((t, x) => t + x.wh, 0)) + ' pcs di bin</small>'],
+      ['Produk sebagian di display', ang(sebagian.length)]
+    ].map(([n, v]) => `<div class="card"><span>${n}</span><div class="kpi">${v}</div></div>`).join('');
+
+    const pilih = $('dt-status').value, mcPilih = $('dt-mc').value, q = $('dt-cari').value.toLowerCase().trim();
+    DT_VIEW = dasar.filter(x =>
+      (pilih === 'semua' || statusDT(x) === pilih) &&
+      (!mcPilih || x.mc === mcPilih) &&
+      (!q || x.nama.toLowerCase().includes(q) || String(x.kode).toLowerCase().includes(q))
+    ).sort((a, b) => b.wh - a.wh);
+
+    const binTeks = x => { const b = [...x.bins]; return esc(b.slice(0, 3).join(', ')) + (b.length > 3 ? ' +' + (b.length - 3) : ''); };
+    $('tbl-dt').innerHTML = '<tr><th>Produk</th><th>SKU</th><th>MC LV3</th><th>Bin Warehouse</th><th>Qty Warehouse</th><th>Qty Sales Area</th><th>Status</th></tr>' +
+      DT_VIEW.slice(0, 300).map(x => `<tr><td>${esc(x.nama)}</td><td>${esc(x.kode)}</td><td>${esc(x.mc)}</td><td style="text-align:left">${binTeks(x)}</td><td>${ang(x.wh)}</td><td>${ang(x.sa)}</td><td class="${statusDT(x) === 'belum' ? 'turun' : statusDT(x) === 'sudah' ? 'naik' : ''}">${NAMA_STATUS[statusDT(x)]}</td></tr>`).join('') +
+      (DT_VIEW.length > 300 ? `<tr><td colspan="7">Menampilkan 300 dari ${ang(DT_VIEW.length)} produk. Pakai filter atau kotak cari untuk mempersempit, atau unduh CSV untuk daftar lengkap.</td></tr>` : '') +
+      (!DT_VIEW.length ? '<tr><td colspan="7">Tidak ada produk pada pilihan ini.</td></tr>' : '');
+  }
+
+  // ========== NAVIGASI ==========
+  const RENDER = {
+    performance: renderPerforma, analisa: renderAnalisa, trend: renderTrend, pareto: renderPareto,
+    ra: renderRA, inventory: renderInventory, lost: renderLost, detention: renderDetention
+  };
+  const PAKAI_FILTER = ['performance', 'analisa', 'trend', 'pareto', 'ra', 'lost'];
+  const idAktif = () => location.hash.replace('#/', '') || 'home';
+
+  function jalan(id) {
+    if (siap && RENDER[id]) RENDER[id]().catch(e => { $('galat').textContent = 'Error: ' + e.message; console.error(e); });
+  }
+  function tampil() {
+    const id = idAktif();
+    $('galat').textContent = '';
+    document.querySelectorAll('.page').forEach(p => p.classList.toggle('show', p.id === id));
+    document.querySelectorAll('#menu a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#/' + id));
+    const aktif = document.querySelector('#menu a.active');
+    if (aktif && aktif.closest('.grp')) aktif.closest('.grp').classList.add('open');
+    $('filterbar').style.display = PAKAI_FILTER.includes(id) ? 'flex' : 'none';
+    jalan(id);
+  }
+  window.addEventListener('hashchange', tampil);
+
+  document.querySelectorAll('.grp-btn').forEach(b => b.onclick = () => b.parentElement.classList.toggle('open'));
+
+  $('cari').addEventListener('input', e => {
+    const q = e.target.value.toLowerCase();
+    document.querySelectorAll('#menu a').forEach(a => { a.style.display = a.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+    document.querySelectorAll('.grp').forEach(g => {
+      const ada = [...g.querySelectorAll('a')].some(a => a.style.display !== 'none');
+      g.style.display = ada ? '' : 'none';
+      if (q && ada) g.classList.add('open');
+    });
+    document.querySelectorAll('#kartu .card').forEach(el => { el.style.display = el.textContent.toLowerCase().includes(q) ? '' : 'none'; });
+  });
+
+  // ========== KONTROL FILTER ==========
+  function rentang(a, b) { $('tgl-dari').value = a || ''; $('tgl-sampai').value = b || ''; jalan(idAktif()); }
+  $('tgl-dari').onchange = () => jalan(idAktif());
+  $('tgl-sampai').onchange = () => jalan(idAktif());
+  $('btn-semua').onclick = () => rentang(MIN, MAX);
+  $('btn-bulan').onclick = () => MAX && rentang(MAX.slice(0, 8) + '01', MAX);
+  $('btn-7').onclick = () => { if (MAX) rentang(addHari(MAX, -6), MAX); };
+  $('pr-urut').onchange = () => jalan('pareto');
+
+  $('btn-salin').onclick = async () => {
+    const el = $('an-teks');
+    try { await navigator.clipboard.writeText(el.value); }
+    catch (e) { el.select(); document.execCommand('copy'); }
+    $('salin-info').textContent = '✅ Tersalin. Tempel di Claude.';
+  };
+
+  // ----- Kontrol Detention Stock -----
+  $('dt-status').onchange = () => jalan('detention');
+  $('dt-mc').onchange = () => jalan('detention');
+  $('dt-cari').oninput = () => jalan('detention');
+  $('dt-produk').onchange = () => jalan('detention');
+  $('dt-file').onchange = e => { tanganiFile(e.target.files[0]); e.target.value = ''; };
+
+  const zonaDrop = $('dt-drop');
+  ['dragenter', 'dragover'].forEach(ev => zonaDrop.addEventListener(ev, e => { e.preventDefault(); zonaDrop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => zonaDrop.addEventListener(ev, e => { e.preventDefault(); zonaDrop.classList.remove('over'); }));
+  zonaDrop.addEventListener('drop', e => tanganiFile(e.dataTransfer.files[0]));
+  window.addEventListener('dragover', e => e.preventDefault());   // cegah browser membuka file yang salah di-drop
+  window.addEventListener('drop', e => e.preventDefault());
+
+  $('dt-hapus').onclick = () => {
+    try { localStorage.removeItem(KUNCI_SIMPAN); } catch (e) {}
+    DT = null; MC_DIISI = ''; jalan('detention');
+  };
+  $('dt-unduh').onclick = () => {
+    if (!DT_VIEW.length) return;
+    const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+    const isi = [['Produk', 'SKU', 'MC LV3', 'Bin Warehouse', 'Qty Warehouse', 'Qty Sales Area', 'Status'].map(q).join(',')]
+      .concat(DT_VIEW.map(x => [x.nama, x.kode, x.mc, [...x.bins].join(' '), x.wh, x.sa, NAMA_STATUS[statusDT(x)]].map(q).join(',')));
+    const blob = new Blob(['\uFEFF' + isi.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'detention-stock.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  // ========== MULAI ==========
+  tampil();       // 1) tampilkan halaman dulu
+  muatChart();    // 2) library grafik menyusul
+
+  (async function () {   // 3) data HARIAN untuk mengisi rentang tanggal
+    const res = await data('harian');
+    if (res.list.length) {
+      MIN = res.list[0].date; MAX = res.list[res.list.length - 1].date;
+      $('tgl-dari').value = MIN; $('tgl-sampai').value = MAX;
+    }
+    siap = true;
+    tampil();
+  })();
+</script>
+</body>
+</html>

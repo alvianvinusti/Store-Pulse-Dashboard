@@ -117,13 +117,13 @@
     </div>
     <div class="grid" id="kartu">
       <a class="card" href="#/performance"><b>📊 Ringkasan Performance</b><span>Sales, UPT, BS, traffic, per minggu &amp; per hari</span></a>
-      <a class="card" href="#/analisa"><b>🔍 Analisa</b><span>Bandingkan periode, temuan &amp; salinan untuk Claude</span></a>
+      <a class="card" href="#/analisa"><b>🔍 Analisa</b><span>Bandingkan dengan bulan lalu, temuan &amp; salinan untuk Claude</span></a>
       <a class="card" href="#/trend"><b>📈 Sales Trend</b><span>Hari &amp; jam paling ramai</span></a>
       <a class="card" href="#/pareto"><b>🏆 Produk Pareto</b><span>10 produk terlaris</span></a>
       <a class="card" href="#/ra"><b>🧑‍💼 RA Performance</b><span>Sales, BS, UPT per sales person</span></a>
       <a class="card" href="#/inventory"><b>📦 Ringkasan Stok</b><span>Stock available &amp; per MC Level 3</span></a>
       <a class="card" href="#/lost"><b>⚠️ Lost Sales</b><span>Daftar &amp; nilai penjualan yang hilang</span></a>
-      <a class="card" href="#/detention"><b>🗃️ Detention Stock</b><span>Drop file BIN, lihat barang belum didisplay</span></a>
+      <a class="card" href="#/detention"><b>🗃️ Detention Stock</b><span>Drop file BIN, lihat model yang belum didisplay</span></a>
     </div>
   </section>
 
@@ -148,9 +148,17 @@
   <!-- ANALISA -->
   <section class="page" id="analisa">
     <h2>Analisa Store Performance</h2>
+    <div class="filter">
+      <label>Pembanding
+        <select id="an-banding">
+          <option value="bulan">Bulan lalu (tanggal yang sama)</option>
+          <option value="periode">Periode sebelumnya (jumlah hari sama)</option>
+        </select>
+      </label>
+    </div>
     <p class="note" id="an-info">Memuat data...</p>
 
-    <h3>Perbandingan dengan Periode Sebelumnya</h3>
+    <h3>Perbandingan KPI</h3>
     <div class="tbl"><table id="tbl-an"></table></div>
 
     <h3>Temuan: Yang Menurun &amp; Perlu Diperbaiki</h3>
@@ -164,8 +172,10 @@
     <div id="an-lost"></div>
 
     <h3>Salinan untuk Claude</h3>
-    <p class="note">Klik salin, lalu tempel di Claude (chat baru) dan kirim. Claude akan menyusun problem identification &amp; corrective action dari data ini.</p>
-    <button class="btn" id="btn-salin" type="button">📋 Salin analisa</button> <span class="note" id="salin-info"></span>
+    <p class="note">Klik salin, lalu klik Buka Claude AI dan tempel (Ctrl + V) di chat baru. Claude akan menyusun problem identification &amp; corrective action dari data ini.</p>
+    <button class="btn" id="btn-salin" type="button">📋 Salin analisa</button>
+    <a class="btn" id="btn-claude" href="https://claude.ai/new" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">🤖 Buka Claude AI</a>
+    <span class="note" id="salin-info"></span>
     <textarea id="an-teks" readonly></textarea>
   </section>
 
@@ -242,24 +252,24 @@
       <span class="note">atau</span><br>
       <label class="btn" for="dt-file" style="display:inline-block;margin-top:6px">Pilih file</label>
       <input type="file" id="dt-file" accept=".xlsx,.xls,.csv" hidden>
-      <div class="note" style="margin-top:8px">File dibaca langsung di browsermu dan tidak diunggah ke mana pun. Hasilnya tersimpan di browser ini sampai kamu menggantinya.</div>
+      <div class="note" style="margin-top:8px">File dibaca langsung di browsermu dan tidak diunggah ke mana pun. Produk dikelompokkan per Generic Code (model): kalau satu warna/size sudah di Sales Area, model itu dianggap sudah tampil.</div>
     </div>
     <p class="note" id="dt-info">Belum ada file.</p><br>
     <div class="grid" id="dt-kpi"></div>
     <div class="filter">
       <label>Tampilkan
         <select id="dt-status">
-          <option value="belum">Belum didisplay (masih di Warehouse)</option>
-          <option value="sebagian">Sebagian (ada di Warehouse &amp; Sales Area)</option>
-          <option value="sudah">Sudah di display (Sales Area)</option>
+          <option value="belum">Belum didisplay (tidak ada varian di Sales Area)</option>
+          <option value="sebagian">Sebagian (ada varian di Sales Area, sebagian masih di Warehouse)</option>
+          <option value="sudah">Sudah di display (tidak ada sisa di Warehouse)</option>
           <option value="semua">Semua</option>
         </select>
       </label>
       <label>MC LV 3
         <select id="dt-mc"><option value="">Semua MC LV 3</option></select>
       </label>
-      <input id="dt-cari" placeholder="Cari produk / SKU...">
-      <label><input type="checkbox" id="dt-produk" checked> Hanya produk jual (SKU 91…)</label>
+      <input id="dt-cari" placeholder="Cari produk / Generic Code / SKU...">
+      <label><input type="checkbox" id="dt-produk" checked> Hanya produk jual (kode 91…)</label>
       <button id="dt-unduh" type="button">⬇️ Unduh CSV</button>
       <button id="dt-hapus" type="button">🗑️ Hapus data tersimpan</button>
     </div>
@@ -302,6 +312,15 @@
   const hariKe = s => new Date(s + 'T00:00:00').getDay();
   const addHari = (s, n) => { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return iso(d); };
   const selisihHari = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000);
+
+  // tanggal yang sama di bulan sebelumnya (jika tidak ada, dipakai akhir bulan tsb)
+  function bulanLalu(s) {
+    let [y, m, d] = s.split('-').map(Number);
+    m -= 1;
+    if (m < 1) { m = 12; y -= 1; }
+    const hariDalamBulan = new Date(y, m, 0).getDate();
+    return y + '-' + pad(m) + '-' + pad(Math.min(d, hariDalamBulan));
+  }
 
   // ambil nilai dari kolom pertama yang terisi (judul kolom boleh Indonesia atau Inggris)
   const ambil = (r, ...nama) => {
@@ -576,17 +595,26 @@
       return;
     }
 
+    // periode pembanding: bulan lalu (tanggal yang sama) atau periode sebelumnya (jumlah hari sama)
+    const mode = $('an-banding').value;
     const n = selisihHari(dari, sampai) + 1;
-    const pSampai = addHari(dari, -1), pDari = addHari(pSampai, -(n - 1));
+    let pDari, pSampai;
+    if (mode === 'bulan') { pDari = bulanLalu(dari); pSampai = bulanLalu(sampai); }
+    else { pSampai = addHari(dari, -1); pDari = addHari(pSampai, -(n - 1)); }
+    const nP = selisihHari(pDari, pSampai) + 1;
+    const namaBanding = mode === 'bulan' ? 'bulan lalu, tanggal yang sama' : 'periode sebelumnya, jumlah hari sama';
+
     const C = H.filter(d => d.date >= dari && d.date <= sampai);
     const P = H.filter(d => d.date >= pDari && d.date <= pSampai);
     const c = ukur(C), p = ukur(P), adaP = P.length > 0;
+    const bedaHari = adaP && C.length !== P.length;
 
     $('an-info').innerHTML = `Periode dianalisa: <b>${dari}</b> s/d <b>${sampai}</b> (${n} hari, ${C.length} hari berdata). ` +
-      `Pembanding: <b>${pDari}</b> s/d <b>${pSampai}</b> (${P.length} hari berdata).` +
-      (adaP ? '' : ' <span class="err">Tidak ada data pembanding. Pilih rentang yang lebih pendek (misalnya 7 hari terakhir) agar ada periode sebelumnya.</span>');
+      `Pembanding (${namaBanding}): <b>${pDari}</b> s/d <b>${pSampai}</b> (${nP} hari, ${P.length} hari berdata).` +
+      (adaP ? '' : ' <span class="err">Tidak ada data pembanding pada rentang itu. Pilih tanggal yang bulan sebelumnya juga ada datanya (misalnya tombol "Bulan data terakhir" atau "7 hari terakhir"), atau ganti pembanding.</span>') +
+      (bedaHari ? ` <span class="err">Jumlah hari berdata berbeda (${C.length} vs ${P.length}); sales, traffic, dan transaksi adalah total, jadi bandingkan dengan hati-hati.</span>` : '');
 
-    $('tbl-an').innerHTML = '<tr><th>Indikator</th><th>Periode ini</th><th>Periode lalu</th><th>Perubahan</th></tr>' +
+    $('tbl-an').innerHTML = '<tr><th>Indikator</th><th>Periode ini</th><th>Pembanding</th><th>Perubahan</th></tr>' +
       MET.map(([nama, k, f]) => {
         const a = c[k], b = p[k], d = (adaP && b) ? (a - b) / b : null;
         const kls = d === null ? '' : d < 0 ? 'turun' : 'naik';
@@ -597,7 +625,7 @@
       .filter(x => x.d !== null && x.d < 0).sort((x, y) => x.d - y.d);
     const label = d => d <= -0.10 ? 'Kritis' : d <= -0.05 ? 'Perlu perhatian' : 'Turun ringan';
     if (!adaP) $('an-temuan').innerHTML = '<div class="tm">Belum bisa dianalisa karena tidak ada data pembanding.</div>';
-    else if (!turun.length) $('an-temuan').innerHTML = '<div class="ok">✅ Tidak ada indikator yang menurun dibanding periode sebelumnya.</div>';
+    else if (!turun.length) $('an-temuan').innerHTML = '<div class="ok">✅ Tidak ada indikator yang menurun dibanding pembanding.</div>';
     else $('an-temuan').innerHTML = turun.map(x =>
       `<div class="tm"><b>${x.nama}: ${label(x.d)}</b> (${sgn(x.d * 100)}), dari ${x.f(x.b)} menjadi ${x.f(x.a)}.<br><span class="note">${HINT_MET[x.k]}</span></div>`).join('');
 
@@ -631,8 +659,9 @@
 
     const T = [];
     T.push('ANALISA STORE PERFORMANCE');
-    T.push(`Periode dianalisa : ${dari} s/d ${sampai} (${n} hari)`);
-    T.push(`Periode pembanding: ${pDari} s/d ${pSampai}` + (adaP ? '' : ' (data tidak tersedia)'));
+    T.push(`Periode dianalisa : ${dari} s/d ${sampai} (${n} hari, ${C.length} hari berdata)`);
+    T.push(`Periode pembanding: ${pDari} s/d ${pSampai} (${namaBanding}; ${P.length} hari berdata)` + (adaP ? '' : ' - data tidak tersedia'));
+    if (bedaHari) T.push(`Catatan: jumlah hari berdata berbeda (${C.length} vs ${P.length}), sehingga total sales/traffic/transaksi tidak sepenuhnya sebanding.`);
     T.push('');
     T.push('1) PERBANDINGAN KPI (periode ini vs pembanding)');
     MET.forEach(([nama, k, f]) => {
@@ -870,19 +899,25 @@
       (urut.length > 200 ? `<tr><td colspan="${adaAlasan ? 6 : 5}">Menampilkan 200 data terbaru dari ${urut.length}. Persempit rentang tanggal untuk melihat lainnya.</td></tr>` : '');
   }
 
-  // ========== HALAMAN: DETENTION STOCK (drop file export BIN) ==========
+  // ========== HALAMAN: DETENTION STOCK (drop file export BIN, per Generic Code) ==========
   // Atur aturan zona di sini (huruf kecil semua):
   const ZONA_WAREHOUSE = ['warehouse'];         // zona yang berarti MASIH DI BIN / belum didisplay
   const ZONA_SALES     = ['sales area', 'pos']; // zona yang berarti SUDAH DI DISPLAY
-  const PREFIX_PRODUK  = '91';                  // kode SKU produk jual (paper bag/voucher berawalan 98, stuffing 81)
+  const PREFIX_PRODUK  = '91';                  // kode produk jual (paper bag/voucher berawalan 98, stuffing 81)
   const NAMA_STATUS = { belum: 'Belum didisplay', sebagian: 'Sebagian di display', sudah: 'Sudah di display' };
-  const KUNCI_SIMPAN = 'storepulse_detention_v1';
+  const KUNCI_SIMPAN = 'storepulse_detention_v2';   // v2: menyimpan Generic Code
 
   let DT = null, DT_VIEW = [], MC_DIISI = '', DT_GAGAL_SIMPAN = false;
+  try { localStorage.removeItem('storepulse_detention_v1'); } catch (e) {}   // buang data format lama
   try { const t = localStorage.getItem(KUNCI_SIMPAN); if (t) DT = JSON.parse(t); } catch (e) { DT = null; }
 
   const normKey = k => String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
   const statusDT = x => (x.wh > 0 && x.sa <= 0) ? 'belum' : (x.wh > 0 && x.sa > 0) ? 'sebagian' : 'sudah';
+
+  // "CUSCO PINCH 1.0, GRY, 39" -> nama dasar "CUSCO PINCH 1.0", varian "GRY 39"
+  const bagianNama = n => String(n).split(',').map(x => x.trim());
+  const namaDasar = n => { const p = bagianNama(n); return p.length >= 3 ? p.slice(0, -2).join(', ') : String(n); };
+  const labelVarian = n => { const p = bagianNama(n); return p.length >= 3 ? p.slice(-2).join(' ') : ''; };
 
   let XLSX_P = null;
   function muatXLSX() {
@@ -906,9 +941,11 @@
     const rows = raw.map(r => { const o = {}; for (const k in r) o[normKey(k)] = r[k]; return o; });
     const hilang = ['zonecode', 'availableqty'].filter(k => !(k in rows[0]));
     if (hilang.length) throw new Error('Kolom ' + hilang.join(', ') + ' tidak ditemukan. Pastikan ini file export BIN (ada kolom Zone Code dan Available Qty).');
+    // baris: [nama, sku, mc lv3, zona, bin, qty tersedia, generic code]
     const data = rows.map(r => [
       String(r.skuname || '').trim(), String(r.skucode || '').trim(), String(r.mclv3 || '').trim(),
-      String(r.zonecode || '').trim(), String(r.bincode || '').trim(), num(r.availableqty)
+      String(r.zonecode || '').trim(), String(r.bincode || '').trim(), num(r.availableqty),
+      String(r.genericcode || '').trim()
     ]).filter(x => x[0] || x[1]);
     return { nama: file.name, waktu: new Date().toISOString(), rows: data };
   }
@@ -933,20 +970,39 @@
     sel.value = set.includes(lama) ? lama : '';
   }
 
+  // Tahap 1: jumlahkan per SKU (minus dianggap 0). Tahap 2: gabungkan semua SKU dengan Generic Code yang sama.
   function kelompokDT() {
-    const map = {}, lain = new Set();
-    DT.rows.forEach(([nama, kode, mc, zona, bin, av]) => {
+    const perSku = {}, lain = new Set();
+    DT.rows.forEach(([nama, sku, mc, zona, bin, av, gen]) => {
       const z = zona.toLowerCase();
       const j = ZONA_WAREHOUSE.includes(z) ? 'W' : ZONA_SALES.includes(z) ? 'S' : '';
       if (!j) { if (zona) lain.add(zona); return; }
-      const k = kode || nama;
-      const x = map[k] = map[k] || { nama, kode, mc, wh: 0, sa: 0, bins: new Set() };
+      const k = sku || nama;
+      const x = perSku[k] = perSku[k] || { nama, sku, gen, mc, wh: 0, sa: 0, bins: new Set() };
       if (j === 'W') { x.wh += av; if (av > 0 && bin) x.bins.add(bin); } else x.sa += av;
     });
+
+    const map = {};
+    Object.values(perSku).forEach(s => {
+      s.wh = Math.max(0, s.wh); s.sa = Math.max(0, s.sa);
+      if (s.wh <= 0 && s.sa <= 0) return;
+      const kode = (s.gen && s.gen !== '-') ? s.gen : (s.sku || s.nama);
+      const g = map[kode] = map[kode] || { kode, nama: namaDasar(s.nama), mc: s.mc, wh: 0, sa: 0, bins: new Set(), varian: [], skus: [] };
+      g.wh += s.wh; g.sa += s.sa;
+      s.bins.forEach(b => g.bins.add(b));
+      g.skus.push(s.sku);
+      if (s.wh > 0) g.varian.push({ label: labelVarian(s.nama), qty: s.wh });
+    });
     const list = Object.values(map);
-    list.forEach(x => { x.wh = Math.max(0, x.wh); x.sa = Math.max(0, x.sa); });
-    return { list: list.filter(x => x.wh > 0 || x.sa > 0), zonaLain: [...lain] };
+    list.forEach(x => { x.cari = (x.nama + ' ' + x.kode + ' ' + x.skus.join(' ')).toLowerCase(); });
+    return { list, zonaLain: [...lain] };
   }
+
+  const varianStr = (x, maks) => {
+    const v = x.varian.filter(a => a.label).sort((a, b) => b.qty - a.qty);
+    const tampil = v.slice(0, maks || v.length).map(a => `${a.label}×${a.qty}`).join(', ');
+    return tampil + ((maks && v.length > maks) ? ' +' + (v.length - maks) : '');
+  };
 
   async function renderDetention() {
     if (!DT) {
@@ -964,29 +1020,29 @@
     const m = (DT.nama || '').match(/(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})/);
     const waktuExport = m ? ` · data export ${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : '';
     $('dt-info').innerHTML = `File: <b>${esc(DT.nama)}</b> (${ang(DT.rows.length)} baris)${waktuExport}. ` +
-      `Warehouse = belum di display, Sales Area/POS = sudah di display.` +
+      `Dikelompokkan per Generic Code (model). Warehouse = belum di display, Sales Area/POS = sudah di display.` +
       (zonaLain.length ? ` Zona diabaikan: ${esc(zonaLain.join(', '))}.` : '') +
       (DT_GAGAL_SIMPAN ? ' <span class="err">Data tidak bisa disimpan di browser; drop ulang file setelah refresh.</span>' : '');
 
     $('dt-kpi').innerHTML = [
       ['Qty di Warehouse', ang(dasar.reduce((t, x) => t + x.wh, 0))],
       ['Qty di Sales Area', ang(dasar.reduce((t, x) => t + x.sa, 0))],
-      ['Produk belum didisplay', ang(belum.length) + '<br><small>' + ang(belum.reduce((t, x) => t + x.wh, 0)) + ' pcs di bin</small>'],
-      ['Produk sebagian di display', ang(sebagian.length)]
+      ['Model belum didisplay', ang(belum.length) + '<br><small>' + ang(belum.reduce((t, x) => t + x.wh, 0)) + ' pcs di bin</small>'],
+      ['Model sebagian di display', ang(sebagian.length) + '<br><small>' + ang(sebagian.reduce((t, x) => t + x.wh, 0)) + ' pcs varian masih di bin</small>']
     ].map(([n, v]) => `<div class="card"><span>${n}</span><div class="kpi">${v}</div></div>`).join('');
 
     const pilih = $('dt-status').value, mcPilih = $('dt-mc').value, q = $('dt-cari').value.toLowerCase().trim();
     DT_VIEW = dasar.filter(x =>
       (pilih === 'semua' || statusDT(x) === pilih) &&
       (!mcPilih || x.mc === mcPilih) &&
-      (!q || x.nama.toLowerCase().includes(q) || String(x.kode).toLowerCase().includes(q))
+      (!q || x.cari.includes(q))
     ).sort((a, b) => b.wh - a.wh);
 
     const binTeks = x => { const b = [...x.bins]; return esc(b.slice(0, 3).join(', ')) + (b.length > 3 ? ' +' + (b.length - 3) : ''); };
-    $('tbl-dt').innerHTML = '<tr><th>Produk</th><th>SKU</th><th>MC LV3</th><th>Bin Warehouse</th><th>Qty Warehouse</th><th>Qty Sales Area</th><th>Status</th></tr>' +
-      DT_VIEW.slice(0, 300).map(x => `<tr><td>${esc(x.nama)}</td><td>${esc(x.kode)}</td><td>${esc(x.mc)}</td><td style="text-align:left">${binTeks(x)}</td><td>${ang(x.wh)}</td><td>${ang(x.sa)}</td><td class="${statusDT(x) === 'belum' ? 'turun' : statusDT(x) === 'sudah' ? 'naik' : ''}">${NAMA_STATUS[statusDT(x)]}</td></tr>`).join('') +
-      (DT_VIEW.length > 300 ? `<tr><td colspan="7">Menampilkan 300 dari ${ang(DT_VIEW.length)} produk. Pakai filter atau kotak cari untuk mempersempit, atau unduh CSV untuk daftar lengkap.</td></tr>` : '') +
-      (!DT_VIEW.length ? '<tr><td colspan="7">Tidak ada produk pada pilihan ini.</td></tr>' : '');
+    $('tbl-dt').innerHTML = '<tr><th>Produk (model)</th><th>Generic Code</th><th>MC LV3</th><th>Varian di Warehouse</th><th>Bin Warehouse</th><th>Qty Warehouse</th><th>Qty Sales Area</th><th>Status</th></tr>' +
+      DT_VIEW.slice(0, 300).map(x => `<tr><td>${esc(x.nama)}</td><td>${esc(x.kode)}</td><td>${esc(x.mc)}</td><td style="text-align:left">${esc(varianStr(x, 4))}</td><td style="text-align:left">${binTeks(x)}</td><td>${ang(x.wh)}</td><td>${ang(x.sa)}</td><td class="${statusDT(x) === 'belum' ? 'turun' : statusDT(x) === 'sudah' ? 'naik' : ''}">${NAMA_STATUS[statusDT(x)]}</td></tr>`).join('') +
+      (DT_VIEW.length > 300 ? `<tr><td colspan="8">Menampilkan 300 dari ${ang(DT_VIEW.length)} model. Pakai filter atau kotak cari untuk mempersempit, atau unduh CSV untuk daftar lengkap.</td></tr>` : '') +
+      (!DT_VIEW.length ? '<tr><td colspan="8">Tidak ada produk pada pilihan ini.</td></tr>' : '');
   }
 
   // ========== NAVIGASI ==========
@@ -1033,12 +1089,13 @@
   $('btn-bulan').onclick = () => MAX && rentang(MAX.slice(0, 8) + '01', MAX);
   $('btn-7').onclick = () => { if (MAX) rentang(addHari(MAX, -6), MAX); };
   $('pr-urut').onchange = () => jalan('pareto');
+  $('an-banding').onchange = () => jalan('analisa');
 
   $('btn-salin').onclick = async () => {
     const el = $('an-teks');
     try { await navigator.clipboard.writeText(el.value); }
     catch (e) { el.select(); document.execCommand('copy'); }
-    $('salin-info').textContent = '✅ Tersalin. Tempel di Claude.';
+    $('salin-info').textContent = '✅ Tersalin. Sekarang klik "Buka Claude AI", lalu tempel (Ctrl + V).';
   };
 
   // ----- Kontrol Detention Stock -----
@@ -1062,8 +1119,8 @@
   $('dt-unduh').onclick = () => {
     if (!DT_VIEW.length) return;
     const q = v => '"' + String(v).replace(/"/g, '""') + '"';
-    const isi = [['Produk', 'SKU', 'MC LV3', 'Bin Warehouse', 'Qty Warehouse', 'Qty Sales Area', 'Status'].map(q).join(',')]
-      .concat(DT_VIEW.map(x => [x.nama, x.kode, x.mc, [...x.bins].join(' '), x.wh, x.sa, NAMA_STATUS[statusDT(x)]].map(q).join(',')));
+    const isi = [['Produk (model)', 'Generic Code', 'MC LV3', 'Varian di Warehouse', 'Bin Warehouse', 'Qty Warehouse', 'Qty Sales Area', 'Status'].map(q).join(',')]
+      .concat(DT_VIEW.map(x => [x.nama, x.kode, x.mc, varianStr(x), [...x.bins].join(' '), x.wh, x.sa, NAMA_STATUS[statusDT(x)]].map(q).join(',')));
     const blob = new Blob(['\uFEFF' + isi.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

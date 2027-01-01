@@ -128,6 +128,7 @@
   tr:nth-child(even) td { background: #fafdfb; }
   tr:hover td { background: var(--hijau-muda); }
   tr:last-child td { border-bottom: 0; }
+  td { vertical-align: middle; }
   .heat { border-spacing: 3px; padding: 6px; }
   .heat th, .heat td { text-align: center; padding: 8px 6px; border: 0; }
   .heat td { border-radius: 8px; }
@@ -141,6 +142,17 @@
   .drop { border: 2px dashed #86d6b3; border-radius: 16px; padding: 28px 22px; text-align: center; background: linear-gradient(180deg, #f3fdf8, var(--hijau-muda)); margin: 0 0 16px; transition: .15s; }
   .drop.over { background: #d1fae5; border-color: var(--hijau); transform: scale(1.01); }
   .drop .big { font-size: 34px; display: block; margin-bottom: 6px; }
+
+  /* ===== FOTO PRODUK ===== */
+  .thumb { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; background: #ecfdf5; border: 1px solid var(--garis); cursor: zoom-in; display: block; transition: transform .15s; }
+  .thumb:hover { transform: scale(1.08); }
+  .thumb-kosong { width: 56px; height: 56px; border-radius: 10px; background: #f1f5f3; border: 1px dashed #cfe5da; display: grid; place-items: center; color: #9bb5ab; font-size: 20px; }
+  #lightbox { display: none; position: fixed; inset: 0; z-index: 100; background: rgba(6,40,31,.75); align-items: center; justify-content: center; padding: 20px; cursor: zoom-out; }
+  #lightbox.show { display: flex; }
+  .lb-box { background: #fff; border-radius: 18px; padding: 14px; width: 100%; max-width: min(92vw, 560px); box-shadow: 0 24px 70px rgba(0,0,0,.45); text-align: center; }
+  .lb-box img { width: 100%; max-height: 70vh; object-fit: contain; border-radius: 12px; background: #f4f8f6; display: block; }
+  .lb-cap { margin-top: 12px; font-size: 15px; font-weight: 700; color: var(--hijau-tua); }
+  .lb-sub { margin-top: 2px; font-size: 12.5px; color: var(--teks-lembut); }
 
   /* ===== RESPONSIF (HP) ===== */
   @media (max-width: 900px) {
@@ -160,6 +172,14 @@
 <body>
 
 <div id="overlay"></div>
+
+<div id="lightbox">
+  <div class="lb-box">
+    <img id="lb-img" referrerpolicy="no-referrer" alt="">
+    <div class="lb-cap" id="lb-cap"></div>
+    <div class="lb-sub" id="lb-sub"></div>
+  </div>
+</div>
 
 <aside>
   <div class="brand">
@@ -242,7 +262,7 @@
         <div class="grp-title">Stock Inventory</div>
         <a class="menu-card" href="#/inventory"><div class="mi">📦</div><b>Ringkasan Stok</b><span>Stock available &amp; per MC Level 3</span></a>
         <a class="menu-card" href="#/lost"><div class="mi">⚠️</div><b>Lost Sales</b><span>Daftar &amp; nilai penjualan yang hilang</span></a>
-        <a class="menu-card" href="#/detention"><div class="mi">🗃️</div><b>Detention Stock</b><span>Drop file BIN, lihat model yang belum didisplay</span></a>
+        <a class="menu-card" href="#/detention"><div class="mi">🗃️</div><b>Detention Stock</b><span>Drop file BIN, lihat model yang belum didisplay lengkap dengan foto</span></a>
       </div>
     </section>
 
@@ -364,7 +384,7 @@
         <span class="note">atau</span><br>
         <label class="btn" for="dt-file" style="margin-top:6px">Pilih file</label>
         <input type="file" id="dt-file" accept=".xlsx,.xls,.csv" hidden>
-        <div class="note" style="margin-top:10px">File dibaca langsung di browsermu dan tidak diunggah ke mana pun. Produk dikelompokkan per Generic Code (model): kalau satu warna/size sudah di Sales Area, model itu dianggap sudah tampil.</div>
+        <div class="note" style="margin-top:10px">File dibaca langsung di browsermu dan tidak diunggah ke mana pun. Produk dikelompokkan per Generic Code (model): kalau satu warna/size sudah di Sales Area, model itu dianggap sudah tampil. Klik foto untuk memperbesar.</div>
       </div>
       <p class="note" id="dt-info">Belum ada file.</p>
       <div class="grid" id="dt-kpi"></div>
@@ -393,6 +413,7 @@
 <script>
   // ========== SUMBER DATA (LINK PUBLISH CSV DARI GOOGLE SHEETS) ==========
   // Detention Stock tidak memakai link: file export BIN di-drop langsung di halamannya.
+  // Foto produk dibaca dari file gambar.json yang ada di repo (sejajar dengan index.html).
   // Produk Pareto masih kosong: isi 'produk' kalau tab PRODUK sudah dibuat dan dipublikasikan.
   const SUMBER = {
     harian:    'https://docs.google.com/spreadsheets/d/e/2PACX-1vSv6n5feldbOmk_CICmjlNq5GKKpu5-5fcRPnsR8k9e2_XgxHciip6uiM6StqzqO34VokE-_CMPd7Yg/pub?gid=668031120&single=true&output=csv',
@@ -405,6 +426,7 @@
 
   // ========== TAMPILKAN ERROR DI HALAMAN ==========
   window.addEventListener('error', e => {
+    if (e.target && e.target.tagName === 'IMG') return;   // gagal muat foto ditangani tersendiri
     document.getElementById('galat').textContent = 'Error: ' + e.message + ' (baris ' + e.lineno + ')';
   });
   window.addEventListener('unhandledrejection', e => {
@@ -1077,7 +1099,7 @@
       (urut.length > 200 ? `<tr><td colspan="${adaAlasan ? 6 : 5}">Menampilkan 200 data terbaru dari ${urut.length}. Persempit rentang tanggal untuk melihat lainnya.</td></tr>` : '');
   }
 
-  // ========== HALAMAN: DETENTION STOCK (drop file export BIN, per Generic Code) ==========
+  // ========== HALAMAN: DETENTION STOCK (drop file export BIN, per Generic Code, dengan foto) ==========
   // Atur aturan zona di sini (huruf kecil semua):
   const ZONA_WAREHOUSE = ['warehouse'];         // zona yang berarti MASIH DI BIN / belum didisplay
   const ZONA_SALES     = ['sales area', 'pos']; // zona yang berarti SUDAH DI DISPLAY
@@ -1086,16 +1108,44 @@
   const KUNCI_SIMPAN = 'storepulse_detention_v2';   // v2: menyimpan Generic Code
 
   let DT = null, DT_VIEW = [], MC_DIISI = '', DT_GAGAL_SIMPAN = false;
+  let GAMBAR = null, GAMBAR_ERR = '';               // GAMBAR: { generic: { WARNA: url } } dari gambar.json
   try { localStorage.removeItem('storepulse_detention_v1'); } catch (e) {}   // buang data format lama
   try { const t = localStorage.getItem(KUNCI_SIMPAN); if (t) DT = JSON.parse(t); } catch (e) { DT = null; }
 
   const normKey = k => String(k).toLowerCase().replace(/[^a-z0-9]/g, '');
   const statusDT = x => (x.wh > 0 && x.sa <= 0) ? 'belum' : (x.wh > 0 && x.sa > 0) ? 'sebagian' : 'sudah';
 
-  // "CUSCO PINCH 1.0, GRY, 39" -> nama dasar "CUSCO PINCH 1.0", varian "GRY 39"
+  // "CUSCO PINCH 1.0, GRY, 39" -> nama dasar "CUSCO PINCH 1.0", varian "GRY 39", kode warna "GRY"
   const bagianNama = n => String(n).split(',').map(x => x.trim());
   const namaDasar = n => { const p = bagianNama(n); return p.length >= 3 ? p.slice(0, -2).join(', ') : String(n); };
   const labelVarian = n => { const p = bagianNama(n); return p.length >= 3 ? p.slice(-2).join(' ') : ''; };
+  const kodeWarna = n => { const p = bagianNama(n); return p.length >= 3 ? p[p.length - 2].toUpperCase() : ''; };
+
+  // ----- Foto produk dari gambar.json -----
+  async function muatGambar() {
+    try {
+      const r = await fetch('gambar.json', { cache: 'no-cache' });
+      if (!r.ok) throw new Error('Status ' + r.status);
+      GAMBAR = await r.json();
+    } catch (e) { GAMBAR = {}; GAMBAR_ERR = e.message; }
+  }
+  // pilih foto: warna varian dengan stok Warehouse terbanyak, lalu warna lain dari model yang sama
+  function pilihGambar(x) {
+    if (!GAMBAR) return null;
+    const peta = GAMBAR[x.kode];
+    if (!peta) return null;
+    const urutWH = Object.entries(x.warnaWH).sort((a, b) => b[1] - a[1]).map(e => e[0]);
+    const kandidat = [...urutWH, ...x.warnaSemua, ...Object.keys(peta)];
+    for (const w of kandidat) if (peta[w]) return { url: peta[w], warna: w };
+    return null;
+  }
+  function bukaLb(url, nama, sub) {
+    $('lb-img').src = url;
+    $('lb-cap').textContent = nama;
+    $('lb-sub').textContent = sub;
+    $('lightbox').classList.add('show');
+  }
+  function tutupLb() { $('lightbox').classList.remove('show'); $('lb-img').removeAttribute('src'); }
 
   let XLSX_P = null;
   function muatXLSX() {
@@ -1157,7 +1207,7 @@
       const j = ZONA_WAREHOUSE.includes(z) ? 'W' : ZONA_SALES.includes(z) ? 'S' : '';
       if (!j) { if (zona) lain.add(zona); return; }
       const k = sku || nama;
-      const x = perSku[k] = perSku[k] || { nama, sku, gen, mc, wh: 0, sa: 0, bins: new Set() };
+      const x = perSku[k] = perSku[k] || { nama, sku, gen, mc, wh: 0, sa: 0, bins: new Set(), warna: kodeWarna(nama) };
       if (j === 'W') { x.wh += av; if (av > 0 && bin) x.bins.add(bin); } else x.sa += av;
     });
 
@@ -1166,11 +1216,15 @@
       s.wh = Math.max(0, s.wh); s.sa = Math.max(0, s.sa);
       if (s.wh <= 0 && s.sa <= 0) return;
       const kode = (s.gen && s.gen !== '-') ? s.gen : (s.sku || s.nama);
-      const g = map[kode] = map[kode] || { kode, nama: namaDasar(s.nama), mc: s.mc, wh: 0, sa: 0, bins: new Set(), varian: [], skus: [] };
+      const g = map[kode] = map[kode] || { kode, nama: namaDasar(s.nama), mc: s.mc, wh: 0, sa: 0, bins: new Set(), varian: [], skus: [], warnaWH: {}, warnaSemua: new Set() };
       g.wh += s.wh; g.sa += s.sa;
       s.bins.forEach(b => g.bins.add(b));
       g.skus.push(s.sku);
-      if (s.wh > 0) g.varian.push({ label: labelVarian(s.nama), qty: s.wh });
+      if (s.warna) g.warnaSemua.add(s.warna);
+      if (s.wh > 0) {
+        g.varian.push({ label: labelVarian(s.nama), qty: s.wh });
+        if (s.warna) g.warnaWH[s.warna] = (g.warnaWH[s.warna] || 0) + s.wh;
+      }
     });
     const list = Object.values(map);
     list.forEach(x => { x.cari = (x.nama + ' ' + x.kode + ' ' + x.skus.join(' ')).toLowerCase(); });
@@ -1182,6 +1236,12 @@
     const tampil = v.slice(0, maks || v.length).map(a => `${a.label}×${a.qty}`).join(', ');
     return tampil + ((maks && v.length > maks) ? ' +' + (v.length - maks) : '');
   };
+
+  function selFoto(x) {
+    const g = pilihGambar(x);
+    if (!g) return '<div class="thumb-kosong" title="Belum ada foto">📷</div>';
+    return `<img class="thumb" loading="lazy" referrerpolicy="no-referrer" alt="" src="${esc(g.url)}" data-url="${esc(g.url)}" data-nama="${esc(x.nama)}" data-sub="${esc(x.kode + ' · warna ' + g.warna)}">`;
+  }
 
   async function renderDetention() {
     if (!DT) {
@@ -1195,12 +1255,16 @@
     const dasar = $('dt-produk').checked ? semua.filter(x => String(x.kode).startsWith(PREFIX_PRODUK)) : semua;
     const belum = dasar.filter(x => statusDT(x) === 'belum');
     const sebagian = dasar.filter(x => statusDT(x) === 'sebagian');
+    const adaFoto = dasar.filter(x => pilihGambar(x)).length;
 
     const m = (DT.nama || '').match(/(\d{2})(\d{2})(\d{4})_(\d{2})(\d{2})/);
     const waktuExport = m ? ` · data export ${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}` : '';
+    const infoFoto = GAMBAR === null ? ' Memuat daftar foto…'
+      : GAMBAR_ERR ? ` <span class="err">Foto belum tampil: gambar.json tidak bisa dimuat (${esc(GAMBAR_ERR)}). Unggah file gambar.json ke repo, sejajar dengan index.html.</span>`
+      : ` Foto tersedia untuk ${ang(adaFoto)} dari ${ang(dasar.length)} model.`;
     $('dt-info').innerHTML = `File: <b>${esc(DT.nama)}</b> (${ang(DT.rows.length)} baris)${waktuExport}. ` +
       `Dikelompokkan per Generic Code (model). Warehouse = belum di display, Sales Area/POS = sudah di display.` +
-      (zonaLain.length ? ` Zona diabaikan: ${esc(zonaLain.join(', '))}.` : '') +
+      (zonaLain.length ? ` Zona diabaikan: ${esc(zonaLain.join(', '))}.` : '') + infoFoto +
       (DT_GAGAL_SIMPAN ? ' <span class="err">Data tidak bisa disimpan di browser; drop ulang file setelah refresh.</span>' : '');
 
     $('dt-kpi').innerHTML = [
@@ -1218,10 +1282,10 @@
     ).sort((a, b) => b.wh - a.wh);
 
     const binTeks = x => { const b = [...x.bins]; return esc(b.slice(0, 3).join(', ')) + (b.length > 3 ? ' +' + (b.length - 3) : ''); };
-    $('tbl-dt').innerHTML = '<tr><th>Produk (model)</th><th>Generic Code</th><th>MC LV3</th><th>Varian di Warehouse</th><th>Bin Warehouse</th><th>Qty Warehouse</th><th>Qty Sales Area</th><th>Status</th></tr>' +
-      DT_VIEW.slice(0, 300).map(x => `<tr><td>${esc(x.nama)}</td><td>${esc(x.kode)}</td><td>${esc(x.mc)}</td><td style="text-align:left">${esc(varianStr(x, 4))}</td><td style="text-align:left">${binTeks(x)}</td><td>${ang(x.wh)}</td><td>${ang(x.sa)}</td><td style="text-align:left"><span class="badge b-${statusDT(x)}">${NAMA_STATUS[statusDT(x)]}</span></td></tr>`).join('') +
-      (DT_VIEW.length > 300 ? `<tr><td colspan="8">Menampilkan 300 dari ${ang(DT_VIEW.length)} model. Pakai filter atau kotak cari untuk mempersempit, atau unduh CSV untuk daftar lengkap.</td></tr>` : '') +
-      (!DT_VIEW.length ? '<tr><td colspan="8">Tidak ada produk pada pilihan ini.</td></tr>' : '');
+    $('tbl-dt').innerHTML = '<tr><th>Foto</th><th>Produk (model)</th><th>Generic Code</th><th>MC LV3</th><th>Varian di Warehouse</th><th>Bin Warehouse</th><th>Qty Warehouse</th><th>Qty Sales Area</th><th>Status</th></tr>' +
+      DT_VIEW.slice(0, 300).map(x => `<tr><td>${selFoto(x)}</td><td style="text-align:left">${esc(x.nama)}</td><td style="text-align:left">${esc(x.kode)}</td><td style="text-align:left">${esc(x.mc)}</td><td style="text-align:left">${esc(varianStr(x, 4))}</td><td style="text-align:left">${binTeks(x)}</td><td>${ang(x.wh)}</td><td>${ang(x.sa)}</td><td style="text-align:left"><span class="badge b-${statusDT(x)}">${NAMA_STATUS[statusDT(x)]}</span></td></tr>`).join('') +
+      (DT_VIEW.length > 300 ? `<tr><td colspan="9">Menampilkan 300 dari ${ang(DT_VIEW.length)} model. Pakai filter atau kotak cari untuk mempersempit, atau unduh CSV untuk daftar lengkap.</td></tr>` : '') +
+      (!DT_VIEW.length ? '<tr><td colspan="9">Tidak ada produk pada pilihan ini.</td></tr>' : '');
   }
 
   // ========== NAVIGASI ==========
@@ -1322,6 +1386,22 @@
   window.addEventListener('dragover', e => e.preventDefault());   // cegah browser membuka file yang salah di-drop
   window.addEventListener('drop', e => e.preventDefault());
 
+  // foto: gagal muat -> tanda peringatan; klik -> perbesar
+  $('tbl-dt').addEventListener('error', e => {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains('thumb')) {
+      const d = document.createElement('div');
+      d.className = 'thumb-kosong'; d.title = 'Foto gagal dimuat'; d.textContent = '⚠️';
+      t.replaceWith(d);
+    }
+  }, true);
+  $('tbl-dt').addEventListener('click', e => {
+    const t = e.target;
+    if (t && t.classList && t.classList.contains('thumb')) bukaLb(t.dataset.url, t.dataset.nama, t.dataset.sub);
+  });
+  $('lightbox').onclick = tutupLb;
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') tutupLb(); });
+
   $('dt-hapus').onclick = () => {
     try { localStorage.removeItem(KUNCI_SIMPAN); } catch (e) {}
     DT = null; MC_DIISI = ''; perbaruiChip(); jalan('detention');
@@ -1329,8 +1409,8 @@
   $('dt-unduh').onclick = () => {
     if (!DT_VIEW.length) return;
     const q = v => '"' + String(v).replace(/"/g, '""') + '"';
-    const isi = [['Produk (model)', 'Generic Code', 'MC LV3', 'Varian di Warehouse', 'Bin Warehouse', 'Qty Warehouse', 'Qty Sales Area', 'Status'].map(q).join(',')]
-      .concat(DT_VIEW.map(x => [x.nama, x.kode, x.mc, varianStr(x), [...x.bins].join(' '), x.wh, x.sa, NAMA_STATUS[statusDT(x)]].map(q).join(',')));
+    const isi = [['Produk (model)', 'Generic Code', 'MC LV3', 'Varian di Warehouse', 'Bin Warehouse', 'Qty Warehouse', 'Qty Sales Area', 'Status', 'Link Foto'].map(q).join(',')]
+      .concat(DT_VIEW.map(x => { const g = pilihGambar(x); return [x.nama, x.kode, x.mc, varianStr(x), [...x.bins].join(' '), x.wh, x.sa, NAMA_STATUS[statusDT(x)], g ? g.url : ''].map(q).join(','); }));
     const blob = new Blob(['\uFEFF' + isi.join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1342,8 +1422,9 @@
   // ========== MULAI ==========
   tampil();       // 1) tampilkan halaman dulu
   muatChart();    // 2) library grafik menyusul
+  muatGambar().then(() => { if (idAktif() === 'detention') jalan('detention'); });   // 3) daftar foto produk
 
-  (async function () {   // 3) data HARIAN untuk mengisi rentang tanggal
+  (async function () {   // 4) data HARIAN untuk mengisi rentang tanggal
     const res = await data('harian');
     if (res.list.length) {
       MIN = res.list[0].date; MAX = res.list[res.list.length - 1].date;

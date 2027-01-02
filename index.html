@@ -255,7 +255,7 @@
       <div class="grid" id="kartu">
         <div class="grp-title">Store Performance</div>
         <a class="menu-card" href="#/performance"><div class="mi">📊</div><b>Ringkasan Performance</b><span>Sales, UPT, BS, traffic, per minggu &amp; per hari</span></a>
-        <a class="menu-card" href="#/analisa"><div class="mi">🔍</div><b>Analisa</b><span>Bandingkan dengan bulan lalu, temuan &amp; salinan untuk Claude</span></a>
+        <a class="menu-card" href="#/analisa"><div class="mi">🔍</div><b>Analisa</b><span>Bandingkan dengan bulan/tahun lalu, temuan &amp; salinan untuk Claude</span></a>
         <a class="menu-card" href="#/trend"><div class="mi">📈</div><b>Sales Trend</b><span>Hari &amp; jam paling ramai</span></a>
         <a class="menu-card" href="#/pareto"><div class="mi">🏆</div><b>Produk Pareto</b><span>10 produk terlaris</span></a>
         <a class="menu-card" href="#/ra"><div class="mi">🧑‍💼</div><b>RA Performance</b><span>Sales, BS, UPT per sales person</span></a>
@@ -288,7 +288,9 @@
       <div class="filter">
         <label>Pembanding
           <select id="an-banding">
+            <option value="auto">Otomatis (tahun baru → tahun lalu, tahun yang sama → bulan lalu)</option>
             <option value="bulan">Bulan lalu (tanggal yang sama)</option>
+            <option value="tahun">Tahun lalu (tanggal dan bulan yang sama)</option>
             <option value="periode">Periode sebelumnya (jumlah hari sama)</option>
           </select>
         </label>
@@ -470,6 +472,13 @@
     if (m < 1) { m = 12; y -= 1; }
     const hariDalamBulan = new Date(y, m, 0).getDate();
     return y + '-' + pad(m) + '-' + pad(Math.min(d, hariDalamBulan));
+  }
+
+  // tanggal dan bulan yang sama di tahun sebelumnya (29 Feb menjadi 28 Feb jika tahun lalu bukan kabisat)
+  function tahunLalu(s) {
+    const [y, m, d] = s.split('-').map(Number);
+    const hariDalamBulan = new Date(y - 1, m, 0).getDate();
+    return (y - 1) + '-' + pad(m) + '-' + pad(Math.min(d, hariDalamBulan));
   }
 
   // ambil nilai dari kolom pertama yang terisi (judul kolom boleh Indonesia atau Inggris)
@@ -791,14 +800,26 @@
       return;
     }
 
-    // periode pembanding: bulan lalu (tanggal yang sama) atau periode sebelumnya (jumlah hari sama)
-    const mode = $('an-banding').value;
+    // tentukan pembanding.
+    // Otomatis: kalau tahun tanggal yang dipilih lebih baru dari tahun data paling awal -> tahun lalu (tanggal & bulan sama),
+    //           kalau masih di tahun yang sama dengan data awal -> bulan lalu (tanggal sama).
+    let mode = $('an-banding').value;
+    const otomatis = mode === 'auto';
+    if (otomatis) {
+      const tahunAwalData = +(MIN || H[0].date).slice(0, 4);
+      mode = (+dari.slice(0, 4) > tahunAwalData) ? 'tahun' : 'bulan';
+    }
     const n = selisihHari(dari, sampai) + 1;
     let pDari, pSampai;
     if (mode === 'bulan') { pDari = bulanLalu(dari); pSampai = bulanLalu(sampai); }
+    else if (mode === 'tahun') { pDari = tahunLalu(dari); pSampai = tahunLalu(sampai); }
     else { pSampai = addHari(dari, -1); pDari = addHari(pSampai, -(n - 1)); }
     const nP = selisihHari(pDari, pSampai) + 1;
-    const namaBanding = mode === 'bulan' ? 'bulan lalu, tanggal yang sama' : 'periode sebelumnya, jumlah hari sama';
+    const namaBanding = (otomatis ? 'otomatis: ' : '') + ({
+      bulan: 'bulan lalu, tanggal yang sama',
+      tahun: 'tahun lalu, tanggal dan bulan yang sama',
+      periode: 'periode sebelumnya, jumlah hari sama'
+    })[mode];
 
     const C = H.filter(d => d.date >= dari && d.date <= sampai);
     const P = H.filter(d => d.date >= pDari && d.date <= pSampai);
@@ -807,7 +828,7 @@
 
     $('an-info').innerHTML = `Periode dianalisa: <b>${dari}</b> s/d <b>${sampai}</b> (${n} hari, ${C.length} hari berdata). ` +
       `Pembanding (${namaBanding}): <b>${pDari}</b> s/d <b>${pSampai}</b> (${nP} hari, ${P.length} hari berdata).` +
-      (adaP ? '' : ' <span class="err">Tidak ada data pembanding pada rentang itu. Pilih tanggal yang bulan sebelumnya juga ada datanya (misalnya tombol "Bulan data terakhir" atau "7 hari terakhir"), atau ganti pembanding.</span>') +
+      (adaP ? '' : ' <span class="err">Tidak ada data pembanding pada rentang itu. Pilih tanggal yang pembandingnya juga ada datanya (misalnya tombol "Bulan data terakhir" atau "7 hari terakhir"), atau ganti pembanding.</span>') +
       (bedaHari ? ` <span class="err">Jumlah hari berdata berbeda (${C.length} vs ${P.length}); sales, traffic, dan transaksi adalah total, jadi bandingkan dengan hati-hati.</span>` : '');
 
     $('tbl-an').innerHTML = '<tr><th>Indikator</th><th>Periode ini</th><th>Pembanding</th><th>Perubahan</th></tr>' +
@@ -1292,7 +1313,7 @@
   const JUDUL = {
     home:        ['Beranda', 'Ringkasan cepat & menu'],
     performance: ['Ringkasan Performance', 'Store Performance'],
-    analisa:     ['Analisa', 'Store Performance · bandingkan dengan bulan lalu'],
+    analisa:     ['Analisa', 'Store Performance · bandingkan dengan bulan/tahun lalu'],
     trend:       ['Sales Trend', 'Store Performance · hari & jam ramai'],
     pareto:      ['Produk Pareto', 'Store Performance · 10 produk terlaris'],
     ra:          ['RA Performance', 'Store Performance · per sales person'],
